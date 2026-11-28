@@ -5,7 +5,7 @@ import re
 
 import yaml
 from .paths import DEFAULT_CONFIG
-from .pipelines import pipeline_target
+from .pipelines import ENGINE_SECTIONS, pipeline_target
 
 try:
     from dotenv import load_dotenv
@@ -46,8 +46,12 @@ def load_config(path=DEFAULT_CONFIG, *, exclude=(), engine=None):
     for key, value in {"PG_HOST": "localhost", "PG_PORT": "5432", "PG_DATABASE": "etl_logs",
                        "PG_USER": "etl_user"}.items():
         os.environ.setdefault(key, value)
-    if engine and engine not in (raw.get("plugins") or {}):
-        exclude = (*exclude, *{"mongo": ("hive",), "hive": ("mongo",)}.get(engine, ()))
+    # Skip every built-in engine section except the requested one. Plugin engines
+    # are not built in, so for them nothing extra is skipped beyond `exclude`.
+    if not engine:
+        exclude = (*exclude, *ENGINE_SECTIONS)
+    elif engine not in (raw.get("plugins") or {}):
+        exclude = (*exclude, *(name for name in ENGINE_SECTIONS if name != engine))
     cfg = _expand({key: value for key, value in raw.items() if key not in exclude})
     cfg["_base_dir"] = str(base)
     return cfg

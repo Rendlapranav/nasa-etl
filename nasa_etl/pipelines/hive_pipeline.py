@@ -1,16 +1,13 @@
 """Hive pipeline (local mode, embedded Derby). Python only writes raw chunk files,
 launches queries.hql, and reads back the result files. Parsing happens in HiveQL."""
 import base64
-import os
 import fcntl
 import shutil
-import subprocess
 from pathlib import Path
 from uuid import uuid4
 
 from .base import BasePipeline
-
-SEP = "\x01"  # Hive default field delimiter
+from .hadoop_common import SEP, check_java8, hadoop_env, read_delimited, run_logged
 
 
 class HivePipeline(BasePipeline):
@@ -33,9 +30,8 @@ class HivePipeline(BasePipeline):
         self.hql = (base / h.get("hql_file", "nasa_etl/pipelines/queries.hql")).resolve()
         if not self.cmd or not shutil.which(self.cmd[0]):
             raise RuntimeError("Hive beeline not found. Run bash scripts/setup_wsl.sh and check HIVE_HOME in .env.")
-        self.env = os.environ.copy()
-        self.env.setdefault("HADOOP_CLIENT_OPTS", "-Xmx768m")
-        self.env["TZ"] = "UTC"
+        self.env = hadoop_env(self.cfg, int(h.get("heap_mb", 768)))
+        check_java8(self.env)
         self.timeout = int(h.get("timeout_seconds", 1800))
         self._res = {}
         self.failed = False
@@ -62,13 +58,8 @@ class HivePipeline(BasePipeline):
         temp_hql = self.work / f"run_{batch_id}.hql"
         temp_hql.write_text(hql_content, encoding="utf-8")
         args = self.cmd + ["-f", str(temp_hql)]
-        proc = subprocess.run(args, env=self.env, capture_output=True, text=True,
-                              errors="replace", timeout=self.timeout, cwd=self.work)
-        output = proc.stdout + "\n" + proc.stderr
         log_path = self.work / f"batch_{batch_id}.log"
-        log_path.write_text(output, encoding="utf-8")
-        if proc.returncode != 0:
-            raise RuntimeError(f"Hive failed (batch {batch_id}); full log: {log_path}\n{output[-5000:]}")
+        output = run_logged(args, log_path, self.timeout, self.env, self.work, f"Hive (batch {batch_id})")
         try:
             self._res = {q: self._read(q) for q in ("stats", "q1", "q2", "q3")}
         except RuntimeError as exc:
@@ -83,19 +74,7 @@ class HivePipeline(BasePipeline):
         return str(path).replace("\\", "\\\\").replace("'", "\\'")
 
     def _read(self, sub):
-        """Read non-null query columns verbatim, including literal backslashes."""
-        rows = []
-        if not (self.out / sub).is_dir():
-            raise RuntimeError(f"Missing Hive output directory: {self.out / sub}")
-        for p in sorted((self.out / sub).glob("*")):
-            if not p.is_file() or p.name.startswith((".", "_")):
-                continue
-            with open(p, encoding="utf-8", errors="replace", newline="\n") as fh:
-                for line in fh:
-                    line = line.rstrip("\n")
-                    if line:
-                        rows.append(tuple(line.split(SEP)))
-        return rows
+        return read_delimited(self.out / sub)
 
     def query_q1(self, batch_id): return self._res["q1"]
     def query_q2(self, batch_id): return self._res["q2"]

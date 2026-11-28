@@ -145,6 +145,22 @@ def configure_env():
     set_key(str(path), "PG_PASSWORD", os.environ["PG_PASSWORD"])
 
 
+def write_hadoop_conf(hadoop):
+    """Project-owned local-mode Hadoop conf (no hadoop-env.sh, so no stray JAVA_HOME)."""
+    conf = WORK / "hadoop-conf"
+    conf.mkdir(parents=True, exist_ok=True)
+    (WORK / "hadoop-tmp").mkdir(exist_ok=True)
+    props = {"core-site.xml": {"fs.defaultFS": "file:///", "hadoop.tmp.dir": str(WORK / "hadoop-tmp")},
+             "mapred-site.xml": {"mapreduce.framework.name": "local"}}
+    for name, values in props.items():
+        body = "".join(f"  <property><name>{escape(k)}</name><value>{escape(v)}</value></property>\n"
+                       for k, v in values.items())
+        (conf / name).write_text('<?xml version="1.0"?>\n<configuration>\n' + body + "</configuration>\n")
+    log4j = Path(hadoop) / "etc/hadoop/log4j.properties"
+    if log4j.is_file():
+        shutil.copyfile(log4j, conf / "log4j.properties")
+
+
 def configure():
     configure_env()
     WORK.mkdir(exist_ok=True)
@@ -162,6 +178,7 @@ def configure():
     hive = tool_dir("HIVE_HOME", "apache-hive-3.1.3-bin",
                     "https://archive.apache.org/dist/hive/hive-3.1.3/apache-hive-3.1.3-bin.tar.gz")
     ensure_hive_jars(hive, hadoop)
+    write_hadoop_conf(hadoop)
     local = WORK / "hive-local"
     for name in ("conf", "warehouse", "scratch", "scratch/local", "scratch/res"):
         (local / name).mkdir(parents=True, exist_ok=True)
@@ -201,7 +218,7 @@ def configure():
 
 
 def pg_config():
-    return config.load_config(DEFAULT_CONFIG, exclude=("hive", "mongo"))["postgres"]
+    return config.load_config(DEFAULT_CONFIG)["postgres"]
 
 
 def pg_binary(name):
@@ -320,7 +337,7 @@ def configured_beeline():
 
 def cleanup():
     from nasa_etl.pipelines.mongo_pipeline import cleanup_orphans
-    cleanup_orphans(config.load_config(DEFAULT_CONFIG, exclude=("hive", "postgres")))
+    cleanup_orphans(config.load_config(DEFAULT_CONFIG, engine="mongo", exclude=("postgres",)))
 
 
 def check():

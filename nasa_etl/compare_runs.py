@@ -59,7 +59,7 @@ if __name__ == "__main__":
     ap.add_argument("others", nargs="*", type=int)
     ap.add_argument("--config", default=str(DEFAULT_CONFIG))
     a = ap.parse_args()
-    conn = db.connect(config.load_config(a.config, exclude=("mongo", "hive")))
+    conn = db.connect(config.load_config(a.config))
     try:
         compare(conn, a.left, a.right, *a.others)
     finally:

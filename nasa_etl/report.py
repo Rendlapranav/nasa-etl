@@ -103,7 +103,7 @@ def main():
     a = ap.parse_args()
     if a.max_rows < 0:
         ap.error("max rows must be >= 0")
-    conn = db.connect(cfgmod.load_config(a.config, exclude=("mongo", "hive")))
+    conn = db.connect(cfgmod.load_config(a.config))
     try:
         run_id = a.run_id
         if run_id is None:

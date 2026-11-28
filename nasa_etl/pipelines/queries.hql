@@ -1,4 +1,4 @@
--- Hive Phase 1: ALL parsing, casting, malformed filtering and Q1-Q3 happen here.
+-- Hive: ALL parsing, casting, malformed filtering and Q1-Q3 happen here.
 -- Variables (hivevar): chunk_path = local raw chunk file, out_dir = local output dir.
 SET mapreduce.framework.name=local;
 SET hive.exec.mode.local.auto=true;

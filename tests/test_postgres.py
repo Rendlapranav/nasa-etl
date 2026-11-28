@@ -9,7 +9,7 @@ from nasa_etl import config, db
 @unittest.skipUnless(os.environ.get('ETL_TEST_POSTGRES') == '1', 'set ETL_TEST_POSTGRES=1 for database checks')
 class PostgresTests(unittest.TestCase):
     def test_average_rounds_once_in_postgres(self):
-        conn = db.connect(config.load_config(exclude=("mongo", "hive")))
+        conn = db.connect(config.load_config())
         run_id = None
         try:
             run_id = db.create_run(conn, 'test_metadata', 'test', 8, [])

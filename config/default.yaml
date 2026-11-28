@@ -29,6 +29,20 @@ mongo:
   insert_chunk: 20000     # docs per insert_many
   keep_raw: false         # keep raw_logs after run
 
+pig:                      # Pig in local mode (no HDFS/YARN), run under scripts/env.sh settings
+  home: ${PIG_HOME}
+  script: nasa_etl/pipelines/pig/batch.pig
+  heap_mb: 768            # same JVM heap for Hive, Pig and MapReduce (fairness rule)
+  timeout_seconds: 1800
+
+mapreduce:                # Java MapReduce, LocalJobRunner on file:///
+  hadoop: ${HADOOP_HOME}/bin/hadoop
+  jar: work/build/nasa-etl-hadoop.jar
+  heap_mb: 768
+  timeout_seconds: 1800
+
+hadoop_conf_dir: ./work/hadoop-conf   # project-owned conf (no hadoop-env.sh); see scripts/env.sh
+
 report:
   max_rows: 20            # rows shown per table when printing
 

@@ -1,10 +1,12 @@
 import contextlib
 import io
+import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 from nasa_etl.main import iter_batches
 from nasa_etl.pipelines import get_pipeline
@@ -34,10 +36,46 @@ class CoreTests(unittest.TestCase):
             self.assertEqual(p.returncode, 2, p.stderr)
             self.assertIn('must be >= 1', p.stderr)
 
-    def test_phase_two_hooks_fail_clearly(self):
-        for name in ('pig', 'mapreduce'):
-            with self.assertRaisesRegex(SystemExit, 'Phase 2'):
-                get_pipeline(name, {})
+    def test_raw_chunk_round_trips_exact_bytes(self):
+        from nasa_etl.pipelines.hadoop_common import write_raw_chunk
+        raw = [b'a \xff b', b'cr\rinside', b'', b'\x80\x01 tab\t', b'no final newline']
+        lines = [b.decode('latin-1') for b in raw]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'chunk'
+            self.assertEqual(write_raw_chunk(path, lines), len(raw))
+            self.assertEqual(path.read_bytes(), b'\n'.join(raw) + b'\n')
+            self.assertEqual(path.read_bytes().split(b'\n')[:-1], raw)
+
+    def test_hadoop_env_pins_java_conf_and_heap(self):
+        from nasa_etl.pipelines.hadoop_common import hadoop_env
+        env = hadoop_env({'_base_dir': '/proj'}, 512)
+        self.assertEqual(env['HADOOP_CONF_DIR'], '/proj/work/hadoop-conf')
+        self.assertEqual((env['TZ'], env['HADOOP_CLIENT_OPTS'], env['PIG_HEAPSIZE']), ('UTC', '-Xmx512m', '512'))
+
+    def test_all_four_pipelines_resolve_to_pipeline_classes(self):
+        import importlib
+        from nasa_etl.pipelines import REGISTRY, pipeline_target
+        self.assertEqual(set(REGISTRY), {'hive', 'mongo', 'pig', 'mapreduce'})
+        for name in REGISTRY:
+            module, cls = pipeline_target(name, {}).split(':')
+            self.assertTrue(issubclass(getattr(importlib.import_module(module), cls), BasePipeline), name)
+
+    def test_config_skips_engine_sections_that_were_not_requested(self):
+        from nasa_etl import config
+        with mock.patch.dict(os.environ), mock.patch.object(config, 'load_dotenv', None):
+            for var in ('HIVE_HOME', 'PIG_HOME', 'HADOOP_HOME'):
+                os.environ.pop(var, None)
+            cfg = config.load_config(exclude=('postgres',))
+            for section in ('hive', 'mongo', 'pig', 'mapreduce'):
+                self.assertNotIn(section, cfg)
+            self.assertIn('mongo', config.load_config(engine='mongo', exclude=('postgres',)))
+            with self.assertRaisesRegex(ValueError, 'PIG_HOME'):
+                config.load_config(engine='pig', exclude=('postgres',))
+            with mock.patch.dict(os.environ, {'PIG_HOME': '/p', 'HADOOP_HOME': '/h'}):
+                cfg = config.load_config(engine='pig', exclude=('postgres',))
+            self.assertEqual(cfg['pig']['home'], '/p')
+            self.assertNotIn('hive', cfg)
+            self.assertNotIn('mapreduce', cfg)
 
     def test_cleanup_on_query_failure_and_record_loss(self):
         class Broken(BasePipeline):

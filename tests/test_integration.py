@@ -25,7 +25,7 @@ from types import SimpleNamespace
 @unittest.skipUnless(os.environ.get('ETL_TEST_HIVE') == '1', 'set ETL_TEST_HIVE=1 after configuring Hive')
 class HiveTests(unittest.TestCase):
     def test_transport_and_derby_lock(self):
-        cfg = config.load_config(exclude=('mongo', 'postgres'))
+        cfg = config.load_config(engine='hive', exclude=('postgres',))
         with tempfile.TemporaryDirectory() as tmp:
             cfg['work_dir'] = tmp
             engine = get_pipeline('hive', cfg)
@@ -54,7 +54,7 @@ class HiveTests(unittest.TestCase):
 @unittest.skipUnless(os.environ.get('ETL_TEST_INTEGRATION') == '1', 'set ETL_TEST_INTEGRATION=1 for live MongoDB/PostgreSQL')
 class DatabaseIntegrationTests(unittest.TestCase):
     def setUp(self):
-        self.cfg = config.load_config(exclude=('hive',))
+        self.cfg = config.load_config(engine='mongo')
         self.schema = 'test_nasa_' + uuid4().hex
         self.conn = db.connect(self.cfg)
         self.addCleanup(self.conn.close)

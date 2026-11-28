@@ -65,7 +65,7 @@ def scenario(name, files, batch_size, cfg_path, out, max_batches=None, engines=(
         if not match:
             raise RuntimeError(f'No completed run in {log}')
         runs.append(int(match[1]))
-    conn = db.connect(config.load_config(cfg_path, exclude=("mongo", "hive")))
+    conn = db.connect(config.load_config(cfg_path))
     try:
         if len(runs) > 1:
             compare(conn, *runs)

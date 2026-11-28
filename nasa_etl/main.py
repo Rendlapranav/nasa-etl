@@ -39,7 +39,7 @@ def iter_batches(files, batch_size, *, streaming=False):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Multi-pipeline NASA log ETL (Phase 1)")
+    ap = argparse.ArgumentParser(description="Multi-pipeline NASA log ETL")
     ap.add_argument("--pipeline", "-p", required=True, help="hive | mongo | pig | mapreduce | plugin")
     ap.add_argument("--batch-size", "-b", type=int, help="records per batch (default: config)")
     ap.add_argument("--config", default=str(DEFAULT_CONFIG))

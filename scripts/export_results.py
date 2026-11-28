@@ -18,7 +18,7 @@ def main():
     parser.add_argument('--config', type=Path, default=DEFAULT_CONFIG)
     parser.add_argument('--output', type=Path, default=ROOT / 'results/export')
     args = parser.parse_args()
-    conn = db.connect(config.load_config(args.config, exclude=("mongo", "hive")))
+    conn = db.connect(config.load_config(args.config))
     try:
         with conn.cursor() as cur:
             cur.execute("SELECT run_id FROM runs WHERE run_id=ANY(%s) AND status='completed'", (args.run_id,))
