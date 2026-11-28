@@ -1,4 +1,61 @@
-# Phase 1 validation results
+# Phase 2 results: four pipelines
+
+All Phase 2 numbers come from one machine (Intel Core i5-13420H, 12 logical CPUs, 15 GB RAM, NVMe ext4, Ubuntu 26.04.1), Python 3.14.4, OpenJDK 8u512, Hadoop 3.3.6, Hive 3.1.3, Pig 0.18.0 (all in local mode, no HDFS/YARN), MongoDB 9.0.8 (WiredTiger cache 0.25 GB) and PostgreSQL 18.6. Raw input checksums were verified before and after every experiment (`results/phase2_experiments/download_check_after.log`). Raw logs: 1,891,715 (Jul) + 1,569,898 (Aug) = **3,461,613 records, 48 malformed**.
+
+## Correctness (E0 and E1)
+
+| Check | Result |
+| --- | --- |
+| Offline and live test suite (all flags, Pig and MapReduce live tests included) | 33 tests, all passing with every live flag and no skips ([log](../results/phase2_experiments/unittest_final.log)); offline (no services) 27 pass and 6 live-only tests are skipped |
+| `validate --sample`: sample (5 records, batches 2/2/1), edge fixture (54 records, 16 malformed) at batch size 1000 and 10, a calendar scenario (29 Feb in 1500, 1600, 1900, 2000: the century rule), empty input | All four engines match each other and the independent reference for every batch and final row ([log](../results/phase2_stageD/validate_sample_final.log)) |
+| `validate --nasa --batch-size 1000000` (E1), runs 77-80 | All four engines match the reference and each other on every per-batch row (4 batches) and every final row (288 + 20 + 1,369) over 3,461,613 records ([log](../results/phase2_e1/validate_full_1M.log)) |
+| Final rows vs archived whole-period CSVs (`scripts/check_whole_period.py`) | Q1, Q2, Q3 equal for all four engines |
+| Mongo and Hive per-batch rows vs the Phase 1 exports | Identical data columns (300 + 80 + 1,372 rows each): the final-result change did not alter per-batch results |
+| `scripts/check_q1.awk` with GNU awk on the raw traces | PASS: 288 date/status groups, 3,461,565 valid requests (3,461,613 - 48 malformed), 65,524,307,881 bytes, for all four engines |
+
+Exports of the E1 runs: [results/phase2/exports_e1/](../results/phase2/exports_e1/). Q1 whole-period oracle: [results/full_nasa/whole_period/q1_daily_traffic.csv](../results/full_nasa/whole_period/q1_daily_traffic.csv).
+
+## Runtime comparison (E2, headline)
+
+Full dataset, batch size 1,000,000 (4 batches), three repeats per engine with the order rotated each repeat. Every run was verified against the reference. Runtime is the project's window: first read until the last result row is committed, including the dataset-wide final step. [Raw data](../results/phase2_experiments/e2/timings.json)
+
+| Pipeline | Median total (s) | Min (s) | Max (s) | Final step, median (s) | Total without final step (s) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| MapReduce | 62.1 | 61.7 | 62.2 | 21.2 | 41.0 |
+| MongoDB | 120.7 | 117.7 | 131.4 | 24.1 | 94.7 |
+| Pig | 178.3 | 176.9 | 185.3 | 48.2 | 131.2 |
+| Hive | 383.7 | 379.4 | 390.3 | 32.4 | 350.9 |
+
+## Effect of the batch size (E3)
+
+One run per cell (single observations, not medians). Total runtime in seconds, with the number of batches. [Raw data](../results/phase2_experiments/e3/timings.json)
+
+| Batch size | Batches | MapReduce | MongoDB | Pig | Hive |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 250,000 | 14 | 112.1 | 103.2 | 283.8 | 642.7 |
+| 500,000 | 7 | 81.0 | 111.4 | 229.1 | 509.3 |
+| 1,000,000 (E2 median) | 4 | 62.1 | 120.7 | 178.3 | 383.7 |
+| 3,461,613 | 1 | 32.5 | 103.8 | 116.1 | 317.0 |
+
+With a single batch the final step is skipped (the batch result already covers every record), so the last row has no final-step cost. A least-squares fit of run time without the final step against the number of batches gives roughly 22 s of fixed cost per batch for Hive, 9 s for Pig and 4.5 s for MapReduce; for MongoDB the fit is within noise (about zero), so we do not claim a per-batch cost for it.
+
+## Fairness and limits
+
+- Same machine, one engine at a time, nothing else from this project running. It is a desktop session with other applications open (about 10 GB of the 15 GB RAM was in use), so the timings carry some noise (visible in MongoDB's 117.7-131.4 s range).
+- Hive, Pig and MapReduce use the same JDK 8 and heap (`-Xmx768m`), the same local-mode Hadoop configuration, UTC time zone and the same Latin-1 byte handling. MongoDB keeps its 0.25 GB cache. `mongod` and PostgreSQL stay running in every run, as in Phase 1.
+- Setup, downloads and jar building are outside the timed window.
+- All engines are in local single-machine mode. This says nothing about cluster performance, where MapReduce, Pig and Hive scale out and MongoDB would need sharding.
+- E3 has one repeat per cell and E1 timings (run IDs 77-80: Mongo 113.5 s, Hive 366.4 s, Pig 165.1 s, MapReduce 61.5 s) are one more sample of E2's setting.
+- GitHub Actions runs only the offline tests (no Hadoop on the runners). The live tests use real Hive, Pig, MapReduce, MongoDB and PostgreSQL.
+- Data facts that shaped the design: July has no final newline; 18 lines contain bytes that are not valid UTF-8 (8 of them are valid records, all status 404); 7 lines contain SOH, all malformed anyway. Hence every engine decodes raw bytes as Latin-1 and Hadoop splits only at LF.
+
+## Environment and setup notes
+
+`scripts/env.sh` must be sourced in every shell: a shell start-up file that exports Java 11, or a Hadoop install whose `hadoop-env.sh` sets `JAVA_HOME`, breaks Hive 3.1.3. `manage.py configure` provisions Pig 0.18.0 with a pinned SHA-256 (Apache publishes only an MD5 and a PGP signature for it; the signature was verified against Apache's keys, primary key fingerprint D961 BBE2 8EF3 56AF 8ABD BB89 3A88 5284 EE04 E820), builds the Java jar and writes the project Hadoop configuration. Findings and fixes are logged in [results/phase2_baseline/FINDINGS.md](../results/phase2_baseline/FINDINGS.md).
+
+---
+
+# Phase 1 validation results (archived)
 
 ## Submission check, 19 November 2026
 

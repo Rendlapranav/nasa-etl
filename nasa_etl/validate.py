@@ -143,10 +143,14 @@ def main():
     if a.sample:
         edge = out / 'edge.log'
         edge.write_bytes(('\n'.join(edge_lines()) + '\n').encode('latin-1'))
+        # Gregorian century rule: 29 Feb is valid in 1600 and 2000, malformed in 1500 and 1900.
+        calendar = out / 'calendar.log'
+        calendar.write_text(''.join(
+            f'h{year} - - [29/Feb/{year}:00:00:00 -0400] "GET /leap HTTP/1.0" 200 5\n' for year in (1500, 1600, 1900, 2000)))
         empty = out / 'empty.log'
         empty.write_bytes(b'')
         for name, file, size in [('sample', ROOT / 'data/samples/sample.log', 2),
-                                 ('edge', edge, 1000), ('edge_batched', edge, 10), ('empty', empty, 2)]:
+                                 ('edge', edge, 1000), ('edge_batched', edge, 10), ('calendar', calendar, 10), ('empty', empty, 2)]:
             results[name] = scenario(name, [file], size, cfg_path, out, engines=a.engines)
     else:
         files = official_files(cfg)

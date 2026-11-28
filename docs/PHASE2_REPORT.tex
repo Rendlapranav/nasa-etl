@@ -1,0 +1,134 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[margin=2cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,booktabs,xcolor,tikz,pgfplots,listings,hyperref,enumitem,array,microtype}
+\pgfplotsset{compat=1.17}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric}
+\hypersetup{pdftitle={Multi-Pipeline NASA Log ETL: Phase 2 report},pdfauthor={},colorlinks=true,urlcolor=blue!50!black,linkcolor=blue!50!black}
+\setlist{itemsep=1pt,topsep=2pt}
+\lstset{basicstyle=\ttfamily\scriptsize,breaklines=true,frame=single,xleftmargin=2pt,framesep=2pt,columns=fullflexible,keepspaces=true}
+\input{report_meta}
+\title{\vspace{-1.2cm}\textbf{Multi-Pipeline NASA Log ETL: Pig, MapReduce, MongoDB and Hive}\\[2pt]\large DAS 839 NoSQL Systems, end-semester project, Phase 2 report}
+\author{\teamnames\\ Code and results: \texttt{\giturl}}
+\date{}
+\begin{document}
+\maketitle\vspace{-0.8cm}
+
+\section{Architecture}
+One command-line tool runs the \emph{same} ETL and the \emph{same} three queries on the official NASA July and August 1995 logs (3,461,613 records) with the pipeline the user selects: Apache Pig, Hadoop MapReduce, MongoDB or Apache Hive. Without \texttt{-p} the tool shows a numbered menu; with \texttt{-p} it starts directly. Results go to PostgreSQL and a separate reporter shows them.
+
+\begin{center}
+\begin{tikzpicture}[node distance=7mm and 9mm,box/.style={draw,rounded corners,align=center,minimum height=8mm,font=\small,fill=gray!8},eng/.style={box,fill=blue!8,minimum width=18mm}]
+\node[box] (log) {Raw NASA logs\\(official files)};
+\node[box,right=of log] (ctl) {Controller\\batching, timing};
+\node[box,right=of ctl] (reg) {Registry\\\texttt{BasePipeline}};
+\node[eng,right=14mm of reg,yshift=12mm] (pig) {Pig};
+\node[eng,below=2mm of pig] (mr) {MapReduce};
+\node[eng,below=2mm of mr] (mg) {MongoDB};
+\node[eng,below=2mm of mg] (hv) {Hive};
+\node[box,right=14mm of mr,yshift=-8mm] (pg) {PostgreSQL\\runs, batches,\\Q1--Q3 rows};
+\node[box,below=8mm of pg] (rep) {Reporter\\\texttt{nasa\_etl.report}};
+\draw[-{Stealth}] (log)--(ctl); \draw[-{Stealth}] (ctl)--(reg);
+\foreach \e in {pig,mr,mg,hv}{\draw[-{Stealth}] (reg.east)--(\e.west); \draw[-{Stealth}] (\e.east)--(pg.west);}
+\draw[-{Stealth}] (pg)--(rep);
+\end{tikzpicture}
+\end{center}
+
+The controller (Python) slices lines into batches, starts the engine for each batch, writes the engine's returned rows to PostgreSQL and times the run. Every engine implements one \texttt{BasePipeline} template (load batch, parse and count, three queries, finalize), so the flow is identical and a result schema is enforced for all four. \textbf{Python never parses fields.} It only frames and passes lines, and starts the engine. The runtime window is from the first read to the last committed result row (\texttt{time.perf\_counter}); downloads, installation, jar building and report rendering are outside it.
+
+\section{Parsing and ETL}
+All engines use \emph{one} regular expression, written literally in HiveQL, MongoDB's \texttt{\$regexFind}, Pig Latin and Java; a unit test asserts the four texts are identical. It captures host, day, month, year, hour, minute, second, method, path, protocol (optional) and status, and bytes (optional); the date, hour and timestamp are built from the captures. The nine stored fields are host, timestamp, log date, log hour, method, resource path, protocol version, status and bytes.
+\begin{itemize}
+\item \textbf{Malformed lines} are counted per batch and per run and reported, never dropped silently: no regex match, a NUL or SOH character, or a calendar-impossible date (31 Feb, 29 Feb in a non-leap year). Each engine checks the date itself (\texttt{LocalDate} in Java, explicit leap-year arithmetic in Pig because \texttt{ToDate} throws, date round-trip in Mongo and Hive). Missing or \texttt{-} bytes become 0 before any numeric cast. The controller refuses a batch whose reported record count differs from its input count, so a lost or duplicated record cannot pass.
+\item \textbf{Data facts that shaped the design} (measured on the official files): July has no final newline; 18 lines contain bytes that are not valid UTF-8 (8 are valid records, all status 404); 7 lines contain SOH and are malformed anyway; there is no CR, NUL or blank line. Hence every engine decodes the raw bytes as ISO-8859-1 (one byte, one character) so that paths group identically everywhere, and Hadoop is told to split records at LF only.
+\end{itemize}
+
+\section{Pipeline-specific decisions}
+\begin{description}[leftmargin=0pt,itemsep=3pt]
+\item[Pig] \texttt{batch.pig} does the parsing, validation (\texttt{MATCHES} for NUL/SOH, a \texttt{CASE} expression for month lengths), grouping, nested \texttt{DISTINCT}, ordering and \texttt{LIMIT}. A 54-line Java loader (\texttt{LfLatin1LineLoader}) only splits the chunk into lines (LF only, Latin-1); it never touches fields. Q1--Q3 are Pig macros shared by the per-batch and final scripts. Traps handled: \texttt{COUNT} skips nulls (use \texttt{COUNT\_STAR}); \texttt{long/long} truncates (cast to double); regex escapes need doubled backslashes in Pig literals; outputs use SOH as delimiter because paths can contain tabs.
+\item[MapReduce] Native Java API, one job per batch. The mapper parses each line and emits tagged keys (1 = Q1, 2 = Q2, 3 = Q3); one reducer aggregates all three queries (hash sets for distinct hosts, a bounded sorted set for the top 20) and writes \texttt{q1/q2/q3} with \texttt{MultipleOutputs}. Counters supply the record and malformed counts. One reducer and one input split make the top 20 exact without a second job.
+\item[MongoDB] Raw lines are stored as \texttt{\{batch\_id, raw\_line\}} documents and parsed inside the database by one aggregation (\texttt{\$regexFind}, \texttt{\$dateFromParts}, \texttt{\$toInt}), then Q1--Q3 are aggregation pipelines. Distinct counts use a two-stage \texttt{\$group}. Valid parsed documents are copied server-side with \texttt{\$merge} into a run-scoped collection for the final step.
+\item[Hive] Local mode with an embedded Derby metastore (a file lock allows one run at a time). Hadoop's line reader would split lines at CR and decode them as UTF-8, so the controller frames each raw line as one Base64 text line and HiveQL decodes it as ISO-8859-1 before the regex parse. The Base64 text is a lossless container for the unparsed line, not preprocessing. Valid records of each batch are kept in a run-scoped, non-transactional ORC table partitioned by batch ID for the final step.
+\end{description}
+
+\section{Query implementation}
+The query definitions are identical in meaning. The tie-break for Q2 is request count descending, then path ascending (code-point order, the same in all four engines and in PostgreSQL's \texttt{"C"} collation); an error is status 400--599; the error rate is a double computed by the engine and rounded once, to six decimals, in PostgreSQL. Q2 in the four languages:
+\begin{lstlisting}[language=SQL]
+-- Hive      SELECT resource_path, count(*), sum(bytes_transferred), count(DISTINCT host) FROM parsed
+--           GROUP BY resource_path ORDER BY request_count DESC, resource_path ASC LIMIT 20;
+-- Pig       g2 = GROUP valid BY resource_path;  q2 = FOREACH g2 { h = DISTINCT valid.host; GENERATE group, COUNT_STAR(valid),
+--             SUM(valid.bytes_transferred), COUNT_STAR(h); };  ORDER q2 BY request_count DESC, resource_path ASC; LIMIT 20;
+-- Mongo     [{$group:{_id:{p:"$resource_path",h:"$host"},c:{$sum:1},b:{$sum:"$bytes_transferred"}}},
+--            {$group:{_id:"$_id.p",request_count:{$sum:"$c"},total_bytes:{$sum:"$b"},distinct_host_count:{$sum:1}}},
+--            {$sort:{request_count:-1,_id:1}},{$limit:20}]
+-- MapReduce key "2|path" -> value "host|bytes"; reducer: count, sum, HashSet(host).size(), TreeSet ordered by (count desc, path asc), keep 20
+\end{lstlisting}
+
+\section{Batching, timing and dataset-wide results}
+Batch size is a number of input records; batch IDs start at 1; a short final batch counts; the average batch size is total records divided by non-empty batches (computed in PostgreSQL's \texttt{NUMERIC} and rounded once). All engines get the same batch size in an experiment.
+
+Per-batch top-20 lists cannot be merged into the dataset's top 20 (a path ranked 21st in every batch can be first overall), and distinct-host counts cannot be summed. The tool therefore makes \textbf{each engine also compute the final, dataset-wide Q1--Q3 itself} after the last batch, from the valid records it kept (Mongo collection, Hive partitioned ORC table, Pig \texttt{BinStorage}, MapReduce text parts), so no other technology does the merging. These rows are stored with \texttt{result\_scope=\textquotesingle final\textquotesingle} and the last batch ID. The step is inside the timed window and is also stored as \texttt{runs.final\_seconds}; the reporter prints it, and the tables below also give runtime without it. With a single batch the batch answer already covers all records and is stored as the final answer.
+
+\section{Result schema}
+\begin{center}\small\begin{tabular}{@{}p{3.4cm}p{13.2cm}@{}}\toprule
+Table & Key columns\\\midrule
+\texttt{runs} & run\_id, pipeline\_name, query\_name, batch\_size\_config, status, runtime\_seconds, final\_seconds, non\_empty\_batches, total\_processed\_records, avg\_batch\_size, malformed\_count\\
+\texttt{batches} & run\_id, batch\_id, pipeline\_name, batch\_size, malformed\_count, process\_seconds\\
+\texttt{q1\_daily\_traffic} & pipeline\_name, run\_id, batch\_id, result\_scope, log\_date, status\_code, request\_count, total\_bytes\\
+\texttt{q2\_top\_resources} & pipeline\_name, run\_id, batch\_id, result\_scope, resource\_path, request\_count, total\_bytes, distinct\_host\_count\\
+\texttt{q3\_hourly\_errors} & pipeline\_name, run\_id, batch\_id, result\_scope, log\_date, log\_hour, error\_request\_count, total\_request\_count, error\_rate, distinct\_error\_hosts\\\bottomrule
+\end{tabular}\end{center}
+Each result table also has \texttt{recorded\_at} and unique constraints per (run, batch, scope, group). The DDL is \texttt{sql/schema.sql} and the load code is \texttt{nasa\_etl/db.py} (one transaction per batch and one for the final rows).
+
+\section{Experiments and comparison}
+\textbf{Method.} One machine (Core i5-13420H, 12 logical CPUs, 15 GB RAM, NVMe, Ubuntu 26.04), local mode, JDK 8, Hadoop 3.3.6, Hive 3.1.3, Pig 0.18.0, MongoDB 9.0.8 (0.25 GB cache), PostgreSQL 18.6. Hive, Pig and MapReduce share the same JVM heap (768 MB), Hadoop configuration and UTC; one engine ran at a time. \textbf{Every reported run was verified}: all four engines match an independent Python reference and each other on every per-batch and final row of all 3,461,613 records (48 malformed), and the final rows equal the archived whole-period CSVs; the input checksums did not change.
+
+\begin{table}[h]\centering\small
+\begin{tabular}{@{}lrrrrr@{}}\toprule
+ & \multicolumn{3}{c}{Total runtime, 1,000,000 per batch (s)} & Final step & Without final\\
+Pipeline & median & min & max & (s) & (s)\\\midrule
+MapReduce & 62.1 & 61.7 & 62.2 & 21.2 & 41.0\\
+MongoDB & 120.7 & 117.7 & 131.4 & 24.1 & 94.7\\
+Pig & 178.3 & 176.9 & 185.3 & 48.2 & 131.2\\
+Hive & 383.7 & 379.4 & 390.3 & 32.4 & 350.9\\\bottomrule
+\end{tabular}
+\caption{E2: full dataset, 4 batches, three repeats with rotated engine order.}
+\end{table}
+
+\begin{figure}[h]\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.62\linewidth,height=5.2cm,xmode=log,log basis x=2,xtick={250000,500000,1000000,3461613},xticklabels={250k,500k,1M,3.46M},ymin=0,xlabel={batch size (records)},ylabel={runtime (s)},legend pos=north east,legend style={font=\scriptsize},tick label style={font=\scriptsize},label style={font=\small}]
+\addplot[mark=*,blue] coordinates {(250000,112.1)(500000,81.0)(1000000,62.1)(3461613,32.5)}; \addlegendentry{MapReduce}
+\addplot[mark=square*,green!50!black] coordinates {(250000,103.2)(500000,111.4)(1000000,120.7)(3461613,103.8)}; \addlegendentry{MongoDB}
+\addplot[mark=triangle*,orange!90!black] coordinates {(250000,283.8)(500000,229.1)(1000000,178.3)(3461613,116.1)}; \addlegendentry{Pig}
+\addplot[mark=diamond*,red] coordinates {(250000,642.7)(500000,509.3)(1000000,383.7)(3461613,317.0)}; \addlegendentry{Hive}
+\end{axis}\end{tikzpicture}
+\caption{E3: runtime against batch size (1M is the E2 median, others single runs; 3.46M is one batch, so no final step).}
+\end{figure}
+
+Run time without the final step falls with larger batches for the Hadoop-family engines: a linear fit gives roughly 22 s fixed cost per batch for Hive, 9 s for Pig and 4.5 s for MapReduce (the launch of the engine and its jobs for each batch); for MongoDB it is within noise. The three E3 sizes are single observations, so they show a trend and not a precise ranking.
+
+\begin{table}[!t]\centering\small
+\begin{tabular}{@{}p{1.6cm}p{2.6cm}p{2.3cm}p{4.2cm}p{4.3cm}@{}}\toprule
+ & Correctness & Runtime (1M, local) & Implementation difficulty (this project) & Fit for semi-structured logs\\\midrule
+MapReduce & exact, matches reference & fastest, 62 s & most code (263 lines of Java) but full control of parsing, ties and one-pass Q2; no query language & scales out well; needs code for every new question\\
+MongoDB & exact & 121 s & compact: 219 lines of Python holding the aggregation pipelines; no cluster needed; stores raw lines as documents & good for ad-hoc analysis of documents; heavy regex parsing is not its strength\\
+Pig & exact & 178 s & short script (113 lines) but many traps (null counts, integer division, escaping, no safe date parser) & fits ETL data flows; per-batch cost is high in local mode\\
+Hive & exact & 384 s & SQL-like and readable (138 lines of HiveQL); needed Base64 framing, a Derby lock and Java 8 care & best for analysts who already think in SQL; slowest here (about 22 s fixed cost per batch)\\\bottomrule
+\end{tabular}
+\caption{Comparison of the four pipelines. Difficulty is our experience building this tool and is subjective.}
+\end{table}
+
+\section{Limitations}
+All engines run on one machine in local mode: nothing here measures cluster scale-out, where Hive, Pig and MapReduce would gain and MongoDB would need sharding. The machine was a desktop session with other applications open, so the timings carry noise (MongoDB varied by 14 s over three runs); E3 has one run per cell. Hive and Pig/MapReduce receive framed or raw chunk files written by Python, and MongoDB receives raw-line documents; this is transport of unparsed lines, but a reader may call it a form of staging. The final step re-reads every kept record, so the headline runtime includes work a per-batch-only tool would not do (shown separately). Calendar validity follows the proleptic Gregorian calendar in all engines; the century rule (29 February valid in 1600 and 2000, malformed in 1500 and 1900) is covered by a validation scenario, and the real logs contain no such dates.
+
+\section*{Reproduce}
+\begin{lstlisting}
+source scripts/env.sh && bash scripts/setup_wsl.sh --skip-system && source .venv/bin/activate
+python -m nasa_etl.download_data
+python -m nasa_etl -p pig -b 1000000          # or mapreduce | mongo | hive; omit -p for the menu
+python -m nasa_etl.validate --nasa --batch-size 1000000
+python scripts/benchmark.py --batch-sizes 1000000 --repeats 3
+\end{lstlisting}
+Tools and versions: \texttt{results/phase2\_baseline/toolchain\_versions.txt}. Pig 0.18.0 is pinned by SHA-256 (\texttt{6845adb9\ldots a434a}); Apache publishes only an MD5 and a PGP signature for it, and the signature (primary key D961 BBE2 8EF3 56AF 8ABD BB89 3A88 5284 EE04 E820) was verified.
+\end{document}

@@ -21,3 +21,16 @@ Stage A gate (this machine): 26/26 tests with every live flag, 0 skips; `validat
 
 Stage B gate: 29/29 tests with live flags, `validate --sample` and a 100,000-record prefix pass for Mongo and Hive after the refactor.
 Stage C gate: 31/31 tests (Pig and MapReduce live tests included, 0 skips); `validate --sample` and the 100,000-record prefix pass for all four engines (4 engines in 43 s); the regex is identical in HQL, Mongo, Pig and Java.
+
+## Stages D to G (this machine)
+
+| # | Stage | Finding | Severity | Fix | Status |
+| --- | --- | --- | --- | --- | --- |
+| F18 | D | Phase 1 unique indexes ignore `result_scope`, so a final row would collide with its batch row | High | New `*_v2` constraints including the scope; old ones dropped only if present; schema stays re-applicable | Fixed |
+| F19 | D | Per-batch top-20 lists cannot be merged; the only dataset-wide answer needed a single huge batch | High | D1-A: each engine computes the final result itself (`result_scope='final'`, `runs.final_seconds`) | Fixed |
+| F20 | E | `check_q1.awk` hard-wired to two engines and fixed columns; needs `LC_ALL=C` because 18 lines are not UTF-8 and it needs GNU awk (found a gawk inside a flatpak runtime; no `apt install` possible) | Medium | Header-driven columns, sums only `batch` rows, strips CR; documented `LC_ALL=C gawk` | Fixed |
+| F21 | E | `benchmark.py` hard-wired to two engines | Medium | `--engines`, rotation over all, final-step-aware fit | Fixed |
+| F22 | E | Century rule for 29 Feb untested | Low | Tested on all four engines (1500 and 1900 malformed, 1600 and 2000 valid); now a `validate --sample` scenario | Closed |
+| F23 | D | D11: two archived result files held teammates' home paths | Medium | Replaced with `~` in a later commit (option 2). The `phase1-submitted` tag still contains the originals, so publish with a rewritten history if that matters | Mitigated |
+| F24 | F | MapReduce, Pig and Hive survived one 3.46M-record batch at a 768 MB heap, so no heap change was needed | Info | - | Closed |
+| F25 | G | Team names and Git URL are unknown to the tooling | Medium | `docs/report_meta.tex` holds both; rebuild the PDF after editing | Open (needs the team) |
