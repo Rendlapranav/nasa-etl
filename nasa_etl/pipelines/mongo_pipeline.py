@@ -98,6 +98,7 @@ def cleanup_orphans(cfg):
                 if policy not in ("keep_raw", "drop_raw") or not marker.exists():
                     continue
                 db.drop_collection("parsed_" + marker.name)
+                db.drop_collection("final_" + marker.name)
                 if policy == "drop_raw":
                     db.drop_collection("raw_" + marker.name)
                 marker.unlink()
@@ -152,6 +153,8 @@ class MongoPipeline(BasePipeline):
         self.marker.flush()
         self.raw = self.db[f"raw_{suffix}"]
         self.parsed = self.db[f"parsed_{suffix}"]
+        # Valid parsed documents of every batch, kept for the dataset-wide (final) queries.
+        self.final = self.db[f"final_{suffix}"]
         self.raw.create_index("batch_id")
 
     def load_batch(self, batch_id, lines):
@@ -165,23 +168,34 @@ class MongoPipeline(BasePipeline):
     def parse_and_count(self, batch_id):
         list(self.raw.aggregate(parse_pipeline(batch_id, self.parsed.name), allowDiskUse=True))
         parsed = self.parsed
+        # Server-side copy of this batch's valid documents (no data passes through Python).
+        list(parsed.aggregate([VALID, {"$merge": {"into": self.final.name}}], allowDiskUse=True))
         return parsed.count_documents({}), parsed.count_documents({"is_valid": False})
 
-    def _agg(self, pipeline):
-        return self.parsed.aggregate(pipeline, allowDiskUse=True, collation={"locale": "simple"})
+    def _agg(self, pipeline, source=None):
+        source = self.parsed if source is None else source
+        return source.aggregate(pipeline, allowDiskUse=True, collation={"locale": "simple"})
 
-    def query_q1(self, batch_id):
+    def _q1(self, source=None):
         return [(d["_id"]["d"], d["_id"]["s"], d["request_count"], d["total_bytes"])
-                for d in self._agg(Q1)]
+                for d in self._agg(Q1, source)]
 
-    def query_q2(self, batch_id):
+    def _q2(self, source=None):
         return [(d["_id"], d["request_count"], d["total_bytes"], d["distinct_host_count"])
-                for d in self._agg(Q2)]
+                for d in self._agg(Q2, source)]
 
-    def query_q3(self, batch_id):
+    def _q3(self, source=None):
         return [(d["_id"]["d"], d["_id"]["h"], d["error_request_count"],
                  d["total_request_count"], d["error_rate"], d["distinct_error_hosts"])
-                for d in self._agg(Q3)]
+                for d in self._agg(Q3, source)]
+
+    def query_q1(self, batch_id): return self._q1()
+    def query_q2(self, batch_id): return self._q2()
+    def query_q3(self, batch_id): return self._q3()
+
+    def finalize(self, last_batch_id):
+        """Same Q1-Q3 pipelines, over the valid documents of every batch."""
+        return self._q1(self.final), self._q2(self.final), self._q3(self.final)
 
     def cleanup_batch(self, batch_id):
         if not self.keep_raw:
@@ -195,6 +209,8 @@ class MongoPipeline(BasePipeline):
                     self.raw.drop()
                 if hasattr(self, "parsed"):
                     self.parsed.drop()
+                if hasattr(self, "final"):
+                    self.final.drop()
                 if hasattr(self, "marker"):
                     Path(self.marker.name).unlink(missing_ok=True)
             finally:

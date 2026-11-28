@@ -19,7 +19,7 @@ def snapshot(conn, run_id):
         inputs = meta[-2] if meta[-1] is None else tuple(meta[-1])
         result = {"metadata": (*meta[1:-2], inputs), "batches": cur.fetchall()}
         for key, (table, cols) in db.TABLES.items():
-            cur.execute(f"SELECT batch_id, {', '.join(cols)} FROM {table} WHERE run_id=%s", (run_id,))
+            cur.execute(f"SELECT batch_id, result_scope, {', '.join(cols)} FROM {table} WHERE run_id=%s", (run_id,))
             result[key] = sorted(cur.fetchall())
     return result
 

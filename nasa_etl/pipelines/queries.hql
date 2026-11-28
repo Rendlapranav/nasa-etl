@@ -58,6 +58,17 @@ FROM (
   ) p
 ) q;
 
+-- 2b) Keep this batch's valid records, partitioned by batch_id, for the dataset-wide (final.hql)
+--     queries. A plain non-transactional ORC table: the project uses DummyTxnManager.
+CREATE TABLE IF NOT EXISTS ${hivevar:parsed_table} (
+  host STRING, ts TIMESTAMP, log_date STRING, log_hour INT, http_method STRING, resource_path STRING,
+  protocol_version STRING, status_code INT, bytes_transferred BIGINT)
+PARTITIONED BY (batch_id INT) STORED AS ORC TBLPROPERTIES ('transactional'='false');
+INSERT OVERWRITE TABLE ${hivevar:parsed_table} PARTITION (batch_id=${hivevar:batch_id})
+SELECT host, ts, log_date, log_hour, http_method, resource_path, protocol_version, status_code,
+       bytes_transferred
+FROM parsed_all WHERE is_valid;
+
 -- 3) Outputs (default \001 delimiter: paths may contain tabs).
 INSERT OVERWRITE LOCAL DIRECTORY '${hivevar:out_dir}/stats'
 SELECT count(*), coalesce(sum(CASE WHEN is_valid THEN 0 ELSE 1 END), 0) FROM parsed_all;

@@ -100,7 +100,8 @@ class ReviewTests(unittest.TestCase):
                 cleanup_orphans(cfg)
             drops = client.return_value.__enter__.return_value['test'].drop_collection
             self.assertCountEqual([c.args[0] for c in drops.call_args_list],
-                                  ['parsed_' + keep.name, 'parsed_' + orphan.name, 'raw_' + orphan.name])
+                                  ['parsed_' + keep.name, 'final_' + keep.name, 'parsed_' + orphan.name,
+                               'final_' + orphan.name, 'raw_' + orphan.name])
             self.assertEqual(list(directory.iterdir()), [active])
 
     def test_missing_config_variable_names_only_the_variable(self):

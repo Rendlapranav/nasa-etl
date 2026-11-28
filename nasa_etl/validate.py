@@ -18,6 +18,14 @@ from .verification.reference import expected, edge_lines
 from .paths import ROOT, DEFAULT_CONFIG
 
 
+def processed_lines(files, batch_size, max_batches=None):
+    """Every line of the batches a run processes, in order (for the dataset-wide oracle)."""
+    for bid, lines in iter_batches(files, batch_size, streaming=True):
+        yield from lines
+        if max_batches and bid >= max_batches:
+            return
+
+
 def check_reference(conn, run_id, files, batch_size, max_batches=None, *, other_runs=()):
     want = {k: [] for k in ('batches', 'q1', 'q2', 'q3')}
     total = malformed = 0
@@ -27,11 +35,18 @@ def check_reference(conn, run_id, files, batch_size, max_batches=None, *, other_
         malformed += ref['malformed']
         want['batches'].append((bid, ref['records'], ref['malformed']))
         for key in ('q1', 'q2', 'q3'):
-            want[key].extend((bid, *r) for r in ref[key])
+            want[key].extend((bid, 'batch', *r) for r in ref[key])
         print(f"  reference batch {bid}: {ref['records']:,} records, {ref['malformed']} malformed", flush=True)
         if max_batches and bid >= max_batches:
             break
     count = len(want['batches'])
+    if count:
+        # Dataset-wide rows: the oracle over every record processed in this run, stored at the last batch id.
+        final = expected(processed_lines(files, batch_size, max_batches))
+        if final['records'] != total or final['malformed'] != malformed:
+            raise AssertionError('Reference totals differ between its batch and final passes')
+        for key in ('q1', 'q2', 'q3'):
+            want[key].extend((count, 'final', *r) for r in final[key])
     avg = (Decimal(total) / count if count else Decimal(0)).quantize(Decimal('.01'), rounding=ROUND_HALF_UP)
     for current in (run_id, *other_runs):
         actual = snapshot(conn, current)
@@ -42,7 +57,8 @@ def check_reference(conn, run_id, files, batch_size, max_batches=None, *, other_
             raise AssertionError(f"Run {current}: bad run metadata {actual['metadata']}")
         print(f"PASS run {current}: every persisted row and batch statistic matches independent reference", flush=True)
     return {'records': total, 'malformed': malformed, 'batches': count,
-            'result_rows': {k: len(want[k]) for k in ('q1', 'q2', 'q3')}}
+            'result_rows': {k: len(want[k]) for k in ('q1', 'q2', 'q3')},
+            'final_rows': {k: sum(1 for r in want[k] if r[1] == 'final') for k in ('q1', 'q2', 'q3')}}
 
 
 ENGINES = ('mongo', 'hive', 'pig', 'mapreduce')  # fixed default order
@@ -129,7 +145,7 @@ def main():
         empty = out / 'empty.log'
         empty.write_bytes(b'')
         for name, file, size in [('sample', ROOT / 'data/samples/sample.log', 2),
-                                 ('edge', edge, 1000), ('empty', empty, 2)]:
+                                 ('edge', edge, 1000), ('edge_batched', edge, 10), ('empty', empty, 2)]:
             results[name] = scenario(name, [file], size, cfg_path, out, engines=a.engines)
     else:
         files = official_files(cfg)

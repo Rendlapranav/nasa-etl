@@ -24,6 +24,14 @@ class BatchResult:
     q3: list = field(default_factory=list)
 
 
+@dataclass
+class FinalResult:
+    """Dataset-wide Q1-Q3 over every valid record of the run (same row shapes as BatchResult)."""
+    q1: list = field(default_factory=list)
+    q2: list = field(default_factory=list)
+    q3: list = field(default_factory=list)
+
+
 def normalize(rows, schema):
     """Cast engine output to schema types. Pure result-set shaping (no log parsing)."""
     out = []
@@ -61,6 +69,19 @@ class BasePipeline(ABC):
     def query_q2(self, batch_id): ...
     @abstractmethod
     def query_q3(self, batch_id): ...
+
+    def finalize(self, last_batch_id):
+        """Optional. Return (q1, q2, q3) raw rows computed INSIDE the engine over every valid
+        record parsed in this run (batches 1..last_batch_id). None = engine has no final step."""
+        return None
+
+    def final_results(self, last_batch_id):
+        out = self.finalize(last_batch_id)
+        if out is None:
+            return None
+        q1, q2, q3 = out
+        return FinalResult(q1=normalize(q1, Q1_SCHEMA), q2=normalize(q2, Q2_SCHEMA),
+                           q3=normalize(q3, Q3_SCHEMA))
 
     def process_batch(self, batch_id, lines):
         """Template method: identical flow for every pipeline."""

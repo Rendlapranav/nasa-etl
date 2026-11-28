@@ -1,9 +1,11 @@
 -- Pig (local mode): ALL parsing, casting, malformed filtering and Q1-Q3 happen here.
--- Parameters: $jar (loader jar), $chunk (raw LF-delimited chunk), $out (output dir).
+-- Parameters: $jar (loader jar), $chunk (raw LF-delimited chunk), $out (output dir),
+-- $parsed (dir keeping this batch's valid records for final.pig), $queries (macro file).
 -- The Java loader only reads lines (LF-only, Latin-1); it never parses log fields.
 -- Outputs use the SOH control character (code 1) as delimiter because paths can contain tabs.
 REGISTER '$jar';
 SET default_parallel 1;
+IMPORT '$queries';  -- Q1-Q3 macros, shared with final.pig
 
 raw = LOAD '$chunk' USING nasa.etl.LfLatin1LineLoader() AS (line:chararray);
 
@@ -47,32 +49,14 @@ STORE stats INTO '$out/stats' USING PigStorage('\\u0001');
 
 valid = FILTER p BY is_valid == 1;
 
--- Q1: daily traffic
-g1 = GROUP valid BY (log_date, status_code);
-q1 = FOREACH g1 GENERATE FLATTEN(group) AS (log_date, status_code), COUNT_STAR(valid) AS request_count,
-    SUM(valid.bytes_transferred) AS total_bytes;
-q1o = ORDER q1 BY log_date, status_code;
+-- Keep this batch's valid records for the dataset-wide (final) queries. BinStorage is lossless.
+kept = FOREACH valid GENERATE host, ts, log_date, log_hour, http_method, resource_path,
+    protocol_version, status_code, bytes_transferred;
+STORE kept INTO '$parsed' USING BinStorage();
+
+q1o = q1_macro(valid);
+q2l = q2_macro(valid);
+q3o = q3_macro(valid);
 STORE q1o INTO '$out/q1' USING PigStorage('\\u0001');
-
--- Q2: top 20 resources (tie-break: path ASC)
-g2 = GROUP valid BY resource_path;
-q2 = FOREACH g2 {
-    h = DISTINCT valid.host;
-    GENERATE group AS resource_path, COUNT_STAR(valid) AS request_count,
-        SUM(valid.bytes_transferred) AS total_bytes, COUNT_STAR(h) AS distinct_host_count;
-};
-q2o = ORDER q2 BY request_count DESC, resource_path ASC;
-q2l = LIMIT q2o 20;
 STORE q2l INTO '$out/q2' USING PigStorage('\\u0001');
-
--- Q3: hourly errors (status 400-599), including zero-error hours; rate is a double, rounded once in PostgreSQL
-g3 = GROUP valid BY (log_date, log_hour);
-q3 = FOREACH g3 {
-    e = FILTER valid BY status_code >= 400 AND status_code <= 599;
-    eh = DISTINCT e.host;
-    GENERATE FLATTEN(group) AS (log_date, log_hour), COUNT_STAR(e) AS error_request_count,
-        COUNT_STAR(valid) AS total_request_count,
-        (double)COUNT_STAR(e) / (double)COUNT_STAR(valid) AS error_rate, COUNT_STAR(eh) AS distinct_error_hosts;
-};
-q3o = ORDER q3 BY log_date, log_hour;
 STORE q3o INTO '$out/q3' USING PigStorage('\\u0001');

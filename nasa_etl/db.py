@@ -54,14 +54,28 @@ def write_batch(conn, run_id, pipeline, res, process_seconds):
                            page_size=5000)
 
 
-def finish_run(conn, run_id, runtime, non_empty, total, malformed):
+def write_final(conn, run_id, pipeline, batch_id, final):
+    """Dataset-wide results: one transaction, scope 'final', batch_id = last batch."""
+    with conn, conn.cursor() as cur:
+        for key, rows in (("q1", final.q1), ("q2", final.q2), ("q3", final.q3)):
+            if not rows:
+                continue
+            table, cols = TABLES[key]
+            sql = (f"INSERT INTO {table} (pipeline_name, run_id, batch_id, result_scope, "
+                   f"{', '.join(cols)}) VALUES %s")
+            execute_values(cur, sql, [(pipeline, run_id, batch_id, "final", *r) for r in rows],
+                           page_size=5000)
+
+
+def finish_run(conn, run_id, runtime, non_empty, total, malformed, final_seconds=None):
     avg = (Decimal(total) / non_empty) if non_empty else Decimal(0)
     with conn, conn.cursor() as cur:
         cur.execute(
             "UPDATE runs SET status='completed', finished_at=CURRENT_TIMESTAMP, "
             "runtime_seconds=%s, non_empty_batches=%s, total_processed_records=%s, "
-            "avg_batch_size=%s, malformed_count=%s WHERE run_id=%s",
-            (round(runtime, 3), non_empty, total, avg, malformed, run_id),
+            "avg_batch_size=%s, malformed_count=%s, final_seconds=%s WHERE run_id=%s",
+            (round(runtime, 3), non_empty, total, avg, malformed,
+             None if final_seconds is None else round(final_seconds, 3), run_id),
         )
 
 

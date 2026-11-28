@@ -15,7 +15,8 @@ def _fmt(v, column=None):
     if isinstance(v, int):
         return f"{v:,}"
     if isinstance(v, (float, Decimal)):
-        precision = {"runtime_seconds": 3, "process_seconds": 3, "error_rate": 6, "avg_batch_size": 2}.get(column)
+        precision = {"runtime_seconds": 3, "process_seconds": 3, "final_seconds": 3, "run_runtime_s": 3,
+                     "process_s": 3, "final_s": 3, "avg_batch_size": 2, "error_rate": 6, "avg_batch_size": 2}.get(column)
         return f"{v:,.{precision}f}" if precision is not None else str(v)
     return str(v)
 
@@ -69,26 +70,39 @@ def print_report(conn, run_id, batch_id=None, latest=False, max_rows=20):
     r = rows[0]
     print("=" * 78)
     print(f"RUN {run_id}  pipeline={r[0]}  query_name={r[1]}  status={r[8]}")
-    print(f"runtime={_fmt(r[2], 'runtime_seconds')}s  batch_size(config)={r[3]}  avg_batch_size={_fmt(r[4], 'avg_batch_size')}  "
+    final_s = _q(conn, "SELECT final_seconds FROM runs WHERE run_id=%s", (run_id,))[1][0][0]
+    print(f"runtime={_fmt(r[2], 'runtime_seconds')}s final_step={_fmt(final_s, 'final_seconds')}s  batch_size(config)={r[3]}  avg_batch_size={_fmt(r[4], 'avg_batch_size')}  "
           f"batches={r[5]}  records={_fmt(r[6])}  malformed_count={_fmt(r[7])}")
     print("=" * 78)
 
-    bh, brows = _q(conn, "SELECT pipeline_name AS pipeline, batch_id, batch_size, "
-                         "malformed_count, process_seconds FROM batches WHERE run_id=%s "
-                         "ORDER BY batch_id", (run_id,))
+    # Execution metadata: one row per batch with the run-level fields repeated beside it.
+    bh, brows = _q(conn, "SELECT r.pipeline_name AS pipeline, r.query_name AS query_name, r.run_id AS run_id, "
+                         "b.batch_id AS batch_id, b.batch_size AS batch_size, b.malformed_count AS malformed, "
+                         "b.process_seconds AS process_s, r.runtime_seconds AS run_runtime_s, "
+                         "r.final_seconds AS final_s, r.avg_batch_size AS avg_batch_size "
+                         "FROM batches b JOIN runs r USING (run_id) WHERE run_id=%s "
+                         "ORDER BY b.batch_id", (run_id,))
     if batch_id is not None:
-        brows = [b for b in brows if b[1] == batch_id]
+        brows = [b for b in brows if b[3] == batch_id]
         if not brows:
             raise SystemExit(f"batch {batch_id} not found in run {run_id}")
     elif latest and brows:
         brows = brows[-1:]
-    table("Batch metadata", bh, brows, max_rows)
+    table("Execution metadata (run_runtime_s includes final_s, the dataset-wide step)", bh, brows, max_rows)
+
+    # Dataset-wide (final) results first: they answer the three queries for the whole run.
+    all_batches = _q(conn, "SELECT max(batch_id) FROM batches WHERE run_id=%s", (run_id,))[1][0][0]
+    if all_batches is not None and batch_id is None and not latest:
+        for title, tbl, cols, order in QUERIES:
+            ch, data = _q(conn, f"SELECT {cols} FROM {tbl} WHERE run_id=%s AND result_scope='final' "
+                                f"ORDER BY {order}", (run_id,))
+            table(f"[FINAL, batches 1-{all_batches}] {title}", ch, data, max_rows)
 
     for b in brows:
-        bid = b[1]
+        bid = b[3]
         for title, tbl, cols, order in QUERIES:
             ch, data = _q(conn, f"SELECT {cols} FROM {tbl} WHERE run_id=%s AND batch_id=%s "
-                                f"ORDER BY {order}", (run_id, bid))
+                                f"AND result_scope='batch' ORDER BY {order}", (run_id, bid))
             table(f"[batch {bid}] {title}", ch, data, max_rows)
 
 

@@ -32,13 +32,22 @@ import org.apache.hadoop.util.ToolRunner;
  * q1/q2/q3 through MultipleOutputs. Counters RECORDS and MALFORMED feed the stats file.
  */
 public class NasaBatchJob extends Configured implements Tool {
-    static final String SEP = "\u0001";
+    public static final String SEP = "\u0001";
     static final int TOP_N = 20;
     enum Count { RECORDS, MALFORMED }
 
     public static class ParseMapper extends Mapper<LongWritable, Text, Text, Text> {
         private final Text key = new Text();
         private final Text value = new Text();
+        private final Text kept = new Text();
+        private MultipleOutputs<NullWritable, Text> mos;
+
+        @Override
+        @SuppressWarnings({"unchecked", "rawtypes"})
+        protected void setup(Context ctx) { mos = new MultipleOutputs(ctx); }   // "parsed" is NullWritable/Text
+
+        @Override
+        protected void cleanup(Context ctx) throws IOException, InterruptedException { mos.close(); }
 
         @Override
         protected void map(LongWritable offset, Text text, Context ctx) throws IOException, InterruptedException {
@@ -49,6 +58,9 @@ public class NasaBatchJob extends Configured implements Tool {
                 ctx.getCounter(Count.MALFORMED).increment(1);
                 return;
             }
+            // Keep the valid record (UTF-8 text, SEP-delimited) for the dataset-wide NasaFinalJob.
+            kept.set(r.host + SEP + r.logDate + SEP + r.hour + SEP + r.path + SEP + r.status + SEP + r.bytes);
+            mos.write("parsed", NullWritable.get(), kept, "parsed/part");
             key.set("1" + SEP + r.logDate + SEP + r.status);
             value.set(Long.toString(r.bytes));
             ctx.write(key, value);
@@ -128,7 +140,7 @@ public class NasaBatchJob extends Configured implements Tool {
 
     @Override
     public int run(String[] args) throws Exception {
-        if (args.length != 2) { System.err.println("usage: NasaBatchJob <input> <output>"); return 2; }
+        if (args.length != 3) { System.err.println("usage: NasaBatchJob <input> <output> <parsed-dir>"); return 2; }
         Configuration conf = getConf();
         conf.set("textinputformat.record.delimiter", "\n");   // LF only; bare CR stays inside the line
         conf.setLong("mapreduce.input.fileinputformat.split.minsize", Long.MAX_VALUE);  // one split
@@ -143,7 +155,7 @@ public class NasaBatchJob extends Configured implements Tool {
         job.setOutputValueClass(Text.class);
         job.setInputFormatClass(TextInputFormat.class);
         job.setOutputFormatClass(TextOutputFormat.class);
-        for (String name : new String[] {"q1", "q2", "q3"})
+        for (String name : new String[] {"q1", "q2", "q3", "parsed"})
             MultipleOutputs.addNamedOutput(job, name, TextOutputFormat.class, NullWritable.class, Text.class);
         FileInputFormat.addInputPath(job, new org.apache.hadoop.fs.Path(args[0]));
         FileOutputFormat.setOutputPath(job, new org.apache.hadoop.fs.Path(args[1]));
@@ -153,6 +165,11 @@ public class NasaBatchJob extends Configured implements Tool {
         // MultipleOutputs creates a query directory only when it writes a row (a batch with no
         // valid record has none), so create all of them to give every batch the same layout.
         for (String name : new String[] {"q1", "q2", "q3"}) Files.createDirectories(Paths.get(args[1], name));
+        // Hand this batch's valid records to the dataset-wide job (survives the batch output cleanup).
+        Path parsed = Paths.get(args[1], "parsed");
+        Files.createDirectories(parsed);
+        Files.createDirectories(Paths.get(args[2]).getParent());
+        Files.move(parsed, Paths.get(args[2]));
         Path stats = Paths.get(args[1], "stats");
         Files.createDirectories(stats);
         Files.write(stats.resolve("part-r-00000"),

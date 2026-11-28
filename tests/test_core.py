@@ -36,6 +36,21 @@ class CoreTests(unittest.TestCase):
             self.assertEqual(p.returncode, 2, p.stderr)
             self.assertIn('must be >= 1', p.stderr)
 
+    def test_menu_selects_each_pipeline_and_reprompts(self):
+        from nasa_etl.main import choose_pipeline
+        sink = io.StringIO()
+        for answer, name in [('1', 'pig'), ('2', 'mapreduce'), ('3', 'mongo'), ('4', 'hive'), (' Hive ', 'hive')]:
+            self.assertEqual(choose_pipeline(lambda _: answer, sink), name)
+        answers = iter(['0', 'spark', '5', 'mongo'])
+        self.assertEqual(choose_pipeline(lambda _: next(answers), sink), 'mongo')
+        self.assertIn('Please enter 1-4', sink.getvalue())
+
+    def test_no_pipeline_without_terminal_exits_2(self):
+        p = subprocess.run([sys.executable, '-m', 'nasa_etl'], stdin=subprocess.DEVNULL,
+                           capture_output=True, text=True, cwd=ROOT)
+        self.assertEqual(p.returncode, 2, p.stderr)
+        self.assertIn('--pipeline is required', p.stderr)
+
     def test_raw_chunk_round_trips_exact_bytes(self):
         from nasa_etl.pipelines.hadoop_common import write_raw_chunk
         raw = [b'a \xff b', b'cr\rinside', b'', b'\x80\x01 tab\t', b'no final newline']

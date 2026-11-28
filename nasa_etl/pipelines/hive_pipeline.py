@@ -26,6 +26,8 @@ class HivePipeline(BasePipeline):
             raise RuntimeError("Another Hive run is using the embedded Derby metastore. Wait for it to finish.")
         self.work = root / "hive" / uuid4().hex
         self.work.mkdir(parents=True, exist_ok=True)
+        self.table = f"parsed_{uuid4().hex}"   # run-scoped; dropped at teardown
+        self.table_created = False
         self.cmd = list(h["cmd"])
         self.hql = (base / h.get("hql_file", "nasa_etl/pipelines/queries.hql")).resolve()
         if not self.cmd or not shutil.which(self.cmd[0]):
@@ -55,6 +57,9 @@ class HivePipeline(BasePipeline):
         out_dir_str = self._literal(self.out.resolve())
         hql_content = hql_content.replace("${hivevar:chunk_path}", chunk_path_str)
         hql_content = hql_content.replace("${hivevar:out_dir}", out_dir_str)
+        hql_content = hql_content.replace("${hivevar:parsed_table}", self.table)
+        hql_content = hql_content.replace("${hivevar:batch_id}", str(int(batch_id)))
+        self.table_created = True
         temp_hql = self.work / f"run_{batch_id}.hql"
         temp_hql.write_text(hql_content, encoding="utf-8")
         args = self.cmd + ["-f", str(temp_hql)]
@@ -76,6 +81,30 @@ class HivePipeline(BasePipeline):
     def _read(self, sub):
         return read_delimited(self.out / sub)
 
+    def finalize(self, last_batch_id):
+        try:
+            return self._finalize()
+        except BaseException:
+            self.failed = True  # keep the final.hql diagnostics
+            raise
+
+    def _finalize(self):
+        """Dataset-wide Q1-Q3 in HiveQL over the partitioned table of every batch."""
+        text = (self.hql.parent / "final.hql").read_text(encoding="utf-8")
+        final_out = self.work / "out_final"
+        shutil.rmtree(final_out, ignore_errors=True)
+        text = text.replace("${hivevar:out_dir}", self._literal(final_out.resolve()))
+        text = text.replace("${hivevar:parsed_table}", self.table)
+        script = self.work / "final.hql"
+        script.write_text(text, encoding="utf-8")
+        log_path = self.work / "final.log"
+        output = run_logged(self.cmd + ["-f", str(script)], log_path, self.timeout, self.env, self.work,
+                            "Hive (final)")
+        try:
+            return tuple(read_delimited(final_out / q) for q in ("q1", "q2", "q3"))
+        except RuntimeError as exc:
+            raise RuntimeError(f"{exc}; full log: {log_path}\n{output[-5000:]}") from exc
+
     def query_q1(self, batch_id): return self._res["q1"]
     def query_q2(self, batch_id): return self._res["q2"]
     def query_q3(self, batch_id): return self._res["q3"]
@@ -86,7 +115,20 @@ class HivePipeline(BasePipeline):
         if hasattr(self, "chunk"):
             self.chunk.unlink(missing_ok=True)
 
+    def _drop_table(self):
+        script = self.work / "drop.hql"
+        script.write_text(f"DROP TABLE IF EXISTS {self.table};\n", encoding="utf-8")
+        run_logged(self.cmd + ["-f", str(script)], self.work / "drop.log", self.timeout, self.env,
+                   self.work, "Hive (drop)")
+
     def teardown(self):
+        try:
+            if getattr(self, "table_created", False) and not getattr(self, "failed", False):
+                self._drop_table()
+        finally:
+            self._remove_work()
+
+    def _remove_work(self):
         try:
             if hasattr(self, "work") and not getattr(self, "failed", False):
                 shutil.rmtree(self.work)

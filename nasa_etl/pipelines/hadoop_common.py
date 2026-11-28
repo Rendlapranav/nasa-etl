@@ -111,8 +111,28 @@ class ChunkPipeline(BasePipeline):
     def command(self, batch_id):
         raise NotImplementedError
 
+    def final_command(self, final_out):
+        raise NotImplementedError
+
+    def finalize(self, last_batch_id):
+        """Dataset-wide Q1-Q3 by the engine's own final script over every kept batch."""
+        final_out = self.work / "out_final"
+        shutil.rmtree(final_out, ignore_errors=True)
+        log_path = self.work / "final.log"
+        try:
+            output = run_logged(self.final_command(final_out), log_path, self.timeout, self.env,
+                                self.work, f"{self.name} (final)")
+            try:
+                return tuple(read_delimited(final_out / q) for q in ("q1", "q2", "q3"))
+            except RuntimeError as exc:
+                raise RuntimeError(f"{exc}; full log: {log_path}\n{output[-5000:]}") from exc
+        except BaseException:
+            self.failed = True
+            raise
+
     def load_batch(self, batch_id, lines):
         self.chunk = self.work / f"chunk_{batch_id}.txt"
+        self.parsed = self.work / "parsed" / f"batch_{batch_id}"
         self.out = self.work / f"out_{batch_id}"
         shutil.rmtree(self.out, ignore_errors=True)
         return write_raw_chunk(self.chunk, lines)

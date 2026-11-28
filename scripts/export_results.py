@@ -27,13 +27,13 @@ def main():
             args.output.mkdir(parents=True, exist_ok=True)
             tables = {'runs': ('*', 'run_id'), 'batches': ('*', 'run_id, batch_id')}
             for table, cols in db.TABLES.values():
-                tables[table] = ('pipeline_name, run_id, batch_id, recorded_at, ' + ', '.join(cols),
-                                 'run_id, batch_id, id')
+                tables[table] = ('pipeline_name, run_id, batch_id, result_scope, recorded_at, ' + ', '.join(cols),
+                                 'run_id, batch_id, result_scope, id')
             for table, (columns, order) in tables.items():
                 cur.execute(f'SELECT {columns} FROM {table} WHERE run_id=ANY(%s) ORDER BY {order}', (args.run_id,))
                 path = args.output / f'{table}.csv'
                 with path.open('w', encoding='utf-8', newline='') as fh:
-                    writer = csv.writer(fh)
+                    writer = csv.writer(fh, lineterminator='\n')
                     headers = [col[0] for col in cur.description]
                     writer.writerow(headers)
                     if table == 'runs' and 'input_paths' in headers:

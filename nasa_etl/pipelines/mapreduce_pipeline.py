@@ -21,4 +21,9 @@ class MapReducePipeline(ChunkPipeline):
     def command(self, batch_id):
         return [self.hadoop, "jar", self.jar, "nasa.etl.NasaBatchJob",
                 "-D", "fs.defaultFS=file:///", "-D", "mapreduce.framework.name=local",
-                "-D", f"hadoop.tmp.dir={self.work / 'tmp'}", self.chunk, self.out]
+                "-D", f"hadoop.tmp.dir={self.work / 'tmp'}", self.chunk, self.out, self.parsed]
+
+    def final_command(self, final_out):
+        return [self.hadoop, "jar", self.jar, "nasa.etl.NasaFinalJob",
+                "-D", "fs.defaultFS=file:///", "-D", "mapreduce.framework.name=local",
+                "-D", f"hadoop.tmp.dir={self.work / 'tmp_final'}", self.work / "parsed", final_out]

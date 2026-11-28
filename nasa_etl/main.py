@@ -11,6 +11,7 @@ from pathlib import Path
 
 from . import config as cfgmod, db, report
 from .pipelines import get_pipeline
+from .pipelines.base import FinalResult
 from .paths import DEFAULT_CONFIG, SCHEMA
 
 log = logging.getLogger("etl")
@@ -38,9 +39,27 @@ def iter_batches(files, batch_size, *, streaming=False):
             batch_id += 1
 
 
+MENU = (("pig", "Apache Pig"), ("mapreduce", "Hadoop MapReduce"), ("mongo", "MongoDB"), ("hive", "Apache Hive"))
+
+
+def choose_pipeline(ask=input, out=sys.stdout):
+    """Interactive numbered menu: the user selects exactly one of the four pipelines."""
+    print("Select a pipeline:", file=out)
+    for number, (name, label) in enumerate(MENU, 1):
+        print(f"  {number}) {label}  [{name}]", file=out)
+    while True:
+        answer = ask("Pipeline (number or name): ").strip().lower()
+        if answer.isdigit() and 1 <= int(answer) <= len(MENU):
+            return MENU[int(answer) - 1][0]
+        if answer in dict(MENU):
+            return answer
+        print(f"Please enter 1-{len(MENU)} or one of: {', '.join(n for n, _ in MENU)}", file=out)
+
+
 def main():
     ap = argparse.ArgumentParser(description="Multi-pipeline NASA log ETL")
-    ap.add_argument("--pipeline", "-p", required=True, help="hive | mongo | pig | mapreduce | plugin")
+    ap.add_argument("--pipeline", "-p", help="pig | mapreduce | mongo | hive | plugin "
+                    "(omit on a terminal to choose from a menu)")
     ap.add_argument("--batch-size", "-b", type=int, help="records per batch (default: config)")
     ap.add_argument("--config", default=str(DEFAULT_CONFIG))
     ap.add_argument("--input", "-i", action="append", help="raw log file (repeatable)")
@@ -54,6 +73,13 @@ def main():
         ap.error("batch size must be >= 1")
     if args.max_batches is not None and args.max_batches < 1:
         ap.error("max batches must be >= 1")
+    if not args.pipeline:
+        if not sys.stdin.isatty():
+            ap.error("--pipeline is required when input is not a terminal")
+        try:
+            args.pipeline = choose_pipeline()
+        except (EOFError, KeyboardInterrupt):
+            sys.exit("\nNo pipeline selected.")
     try:
         cfg = cfgmod.load_config(args.config, engine=args.pipeline)
     except ValueError as exc:
@@ -86,6 +112,7 @@ def execute(conn, pipe, cfg, args, files, batch_size):
         run_id = db.create_run(conn, pipe.name, pipe.query_name, batch_size, files)
         log.info("run_id=%s pipeline=%s batch_size=%s", run_id, pipe.name, batch_size)
         total = nonempty = malformed = 0
+        last = None
         t0 = time.perf_counter()                   # START: beginning of raw input reading
         for batch_id, lines in iter_batches(files, batch_size, streaming=pipe.stream_input):
             tb = time.perf_counter()
@@ -93,14 +120,28 @@ def execute(conn, pipe, cfg, args, files, batch_size):
             db.write_batch(conn, run_id, pipe.name, res, time.perf_counter() - tb)
             total += res.record_count
             malformed += res.malformed_count
+            last = res
             nonempty += 1 if res.record_count > 0 else 0
             log.info("batch %d: %d records, %d malformed", batch_id, res.record_count,
                      res.malformed_count)
             if args.max_batches and batch_id >= args.max_batches:
                 break
+        final_seconds = None
+        if last is not None:
+            # Dataset-wide results, still inside the timed region and computed by the engine.
+            # With a single batch the batch result already covers every record, so it is reused.
+            tf = time.perf_counter()
+            if nonempty == 1:
+                final = FinalResult(q1=last.q1, q2=last.q2, q3=last.q3)
+            else:
+                final = pipe.final_results(last.batch_id)
+            if final is not None:
+                db.write_final(conn, run_id, pipe.name, last.batch_id, final)
+            final_seconds = time.perf_counter() - tf
         runtime = time.perf_counter() - t0         # STOP: last PostgreSQL result write committed
-        db.finish_run(conn, run_id, runtime, nonempty, total, malformed)
-        log.info("done: run_id=%s runtime=%.3fs records=%d malformed=%d", run_id, runtime, total, malformed)
+        db.finish_run(conn, run_id, runtime, nonempty, total, malformed, final_seconds)
+        log.info("done: run_id=%s runtime=%.3fs final=%.3fs records=%d malformed=%d", run_id, runtime,
+                 final_seconds or 0.0, total, malformed)
     except BaseException:
         if run_id is not None:
             db.fail_run(conn, run_id)
