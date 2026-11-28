@@ -166,7 +166,8 @@ class ReviewTests(unittest.TestCase):
                   for size, seconds in [(2, 10), (2, 12), (5, 6), (5, 8)]]
         summary = benchmark.summarize(trials)
         self.assertEqual(summary[0], {'batch_size': 2, 'pipeline': 'mongo', 'repeats': 2,
-                                      'median_seconds': 11, 'min_seconds': 10, 'max_seconds': 12})
+                                      'median_seconds': 11, 'min_seconds': 10, 'max_seconds': 12,
+                                      'median_batch_only_seconds': 11, 'median_final_seconds': 0})
         costs = benchmark.batch_costs(summary, 5)
         self.assertEqual(costs['mongo'], {'seconds_per_batch': 2, 'seconds_per_record': 1})
 

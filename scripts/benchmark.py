@@ -35,6 +35,8 @@ def summarize(trials, engines=ENGINES):
         for engine in engines:
             runs = [run for trial in trials if trial['batch_size'] == size
                     for run in trial['runs'] if run['pipeline'] == engine]
+            if not runs:
+                continue   # engine not part of this benchmark
             times = [run['runtime_seconds'] for run in runs]
             batch_only = [run['runtime_seconds'] - run.get('final_seconds', 0.0) for run in runs]
             summaries.append({'batch_size': size, 'pipeline': engine, 'repeats': len(times),
