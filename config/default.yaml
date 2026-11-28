@@ -32,6 +32,7 @@ mongo:
 pig:                      # Pig in local mode (no HDFS/YARN), run under scripts/env.sh settings
   home: ${PIG_HOME}
   script: nasa_etl/pipelines/pig/batch.pig
+  jar: work/build/nasa-etl-hadoop.jar   # built by scripts/manage.py configure (loader only reads lines)
   heap_mb: 768            # same JVM heap for Hive, Pig and MapReduce (fairness rule)
   timeout_seconds: 1800
 

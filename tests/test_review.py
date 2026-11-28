@@ -46,6 +46,12 @@ class ReviewTests(unittest.TestCase):
         hql = (ROOT / 'nasa_etl/pipelines/queries.hql').read_text()
         pattern = re.search(r"regexp_replace\(raw_line,\s*'([^']+)'", hql)[1]
         self.assertEqual(pattern.replace('\\\\', '\\'), LOG_REGEX)
+        pig = (ROOT / 'nasa_etl/pipelines/pig/batch.pig').read_text()
+        pattern = re.search(r"REGEX_EXTRACT_ALL\(line,\s*'([^']+)'\)", pig)[1]
+        self.assertEqual(pattern.replace('\\\\', '\\'), LOG_REGEX)
+        java = (ROOT / 'java/nasa/etl/LogLine.java').read_text()
+        literal = re.search(r'REGEX =\s*"(.*)";', java)[1]
+        self.assertEqual(re.sub(r'\\(["\\])', r'\1', literal), LOG_REGEX)
 
     def test_streaming_batch_boundaries_and_hive_transport(self):
         with tempfile.TemporaryDirectory() as tmp:

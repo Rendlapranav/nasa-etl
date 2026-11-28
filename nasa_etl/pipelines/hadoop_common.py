@@ -3,8 +3,12 @@
 Nothing here parses log fields. It frames input chunks, builds one identical
 subprocess environment for all three engines, and reads their delimited output."""
 import os
+import shutil
 import subprocess
 from pathlib import Path
+from uuid import uuid4
+
+from .base import BasePipeline
 
 SEP = "\x01"  # field delimiter used by Hive, PigStorage and the MapReduce writer
 
@@ -79,3 +83,70 @@ def run_logged(cmd, log_path, timeout, env, cwd, label):
     if proc.returncode != 0:
         raise RuntimeError(f"{label} failed; full log: {log_path}\n{output[-5000:]}")
     return output
+
+
+class ChunkPipeline(BasePipeline):
+    """Shared flow of the local-mode Hadoop-family engines that read a raw LF-delimited chunk and
+    write stats/q1/q2/q3 as \\x01-delimited text (Pig and MapReduce). Subclasses only set
+    `section`, `prepare()` and `command()`."""
+    stream_input = True
+    section = ""
+
+    def setup(self):
+        s = self.cfg[self.section]
+        base = Path(self.cfg["_base_dir"])
+        root = (base / self.cfg.get("work_dir", "work")).resolve()
+        self.work = root / self.name / uuid4().hex
+        self.work.mkdir(parents=True, exist_ok=True)
+        self.env = hadoop_env(self.cfg, int(s.get("heap_mb", 768)))
+        check_java8(self.env)
+        self.timeout = int(s.get("timeout_seconds", 1800))
+        self._res = {}
+        self.failed = False
+        self.prepare(s, base)
+
+    def prepare(self, section, base):
+        """Resolve engine-specific paths and fail early if something is missing."""
+
+    def command(self, batch_id):
+        raise NotImplementedError
+
+    def load_batch(self, batch_id, lines):
+        self.chunk = self.work / f"chunk_{batch_id}.txt"
+        self.out = self.work / f"out_{batch_id}"
+        shutil.rmtree(self.out, ignore_errors=True)
+        return write_raw_chunk(self.chunk, lines)
+
+    def parse_and_count(self, batch_id):
+        log_path = self.work / f"batch_{batch_id}.log"
+        output = run_logged(self.command(batch_id), log_path, self.timeout, self.env, self.work,
+                            f"{self.name} (batch {batch_id})")
+        try:
+            self._res = {q: read_delimited(self.out / q) for q in ("stats", "q1", "q2", "q3")}
+        except RuntimeError as exc:
+            raise RuntimeError(f"{exc}; full log: {log_path}\n{output[-5000:]}") from exc
+        if len(self._res["stats"]) != 1 or len(self._res["stats"][0]) != 2:
+            raise RuntimeError(f"{self.name} did not produce valid batch counts; see {log_path}")
+        total, malformed = self._res["stats"][0]
+        return int(total), int(malformed)
+
+    def query_q1(self, batch_id): return self._res["q1"]
+    def query_q2(self, batch_id): return self._res["q2"]
+    def query_q3(self, batch_id): return self._res["q3"]
+
+    def cleanup_batch(self, batch_id):
+        if hasattr(self, "out"):
+            shutil.rmtree(self.out, ignore_errors=True)
+        if hasattr(self, "chunk"):
+            self.chunk.unlink(missing_ok=True)
+
+    def teardown(self):
+        if hasattr(self, "work") and not getattr(self, "failed", False):
+            shutil.rmtree(self.work, ignore_errors=True)
+
+    def process_batch(self, batch_id, lines):
+        try:
+            return super().process_batch(batch_id, lines)
+        except BaseException:
+            self.failed = True  # keep the chunk's logs for diagnosis
+            raise

@@ -42,6 +42,9 @@ TOOL_HASHES = {
     "hadoop-3.3.6": ("sha512", "de3eaca2e0517e4b569a88b63c89fae19cb8ac6c01ff990f1ff8f0cc0f3128c8"
                                "e8a23db01577ca562a0e0bb1b4a3889f8c74384e609cd55e537aada3dcaa9f8a"),
     "apache-hive-3.1.3-bin": ("sha256", "0c9b6a6359a7341b6029cc9347435ee7b379f93846f779d710b13f795b54bb16"),
+    # Pig 0.18.0: PGP-verified against Apache's KEYS (primary key D961 BBE2 8EF3 56AF 8ABD BB89 3A88 5284 EE04 E820)
+    # on 2026-11-28; Apache publishes no SHA-2 sidecar for 0.18.0, only .md5 and .asc.
+    "pig-0.18.0": ("sha256", "6845adb936a3c3bcc71451765953cae4103e410ba2f6c5a47cc9becade0a434a"),
 }
 
 
@@ -52,7 +55,8 @@ def verify_archive(path, folder):
             raise RuntimeError(f"Checksum mismatch for {path.name}. Remove or replace the damaged archive and retry.")
 
 
-def tool_dir(env_key, folder, url):
+def tool_dir(env_key, folder, urls):
+    urls = (urls,) if isinstance(urls, str) else tuple(urls)
     target = Path(os.environ.get(env_key) or ROOT / "work" / "tools" / folder).expanduser().resolve()
     if not target.is_dir():
         if os.environ.get(env_key):
@@ -65,10 +69,17 @@ def tool_dir(env_key, folder, url):
                 verify_archive(archive, folder)
             else:
                 partial = staging / archive.name
-                print(f"Downloading {url}", flush=True)
-                with urllib.request.urlopen(url, timeout=90) as source, partial.open("wb") as dest:
-                    shutil.copyfileobj(source, dest)
-                verify_archive(partial, folder)
+                for attempt, url in enumerate(urls):
+                    print(f"Downloading {url}", flush=True)
+                    try:
+                        with urllib.request.urlopen(url, timeout=90) as source, partial.open("wb") as dest:
+                            shutil.copyfileobj(source, dest)
+                        verify_archive(partial, folder)  # a mirror is safe only because of this check
+                        break
+                    except (OSError, URLError, RuntimeError) as exc:
+                        if attempt == len(urls) - 1:
+                            raise
+                        print(f"  failed ({exc}); trying the next mirror", flush=True)
                 partial.replace(archive)
             with tarfile.open(archive) as tar:
                 tar.extractall(staging, filter="data")
@@ -161,6 +172,24 @@ def write_hadoop_conf(hadoop):
         shutil.copyfile(log4j, conf / "log4j.properties")
 
 
+def build_java(hadoop, pig, java):
+    """Compile java/ into work/build/nasa-etl-hadoop.jar (Java 8 bytecode). Runs at setup,
+    never inside a timed run."""
+    sources = sorted((ROOT / "java").rglob("*.java"))
+    build = WORK / "build"
+    classes = build / "classes"
+    shutil.rmtree(classes, ignore_errors=True)
+    classes.mkdir(parents=True)
+    env = {**os.environ, "JAVA_HOME": str(java), "HADOOP_CONF_DIR": str(WORK / "hadoop-conf")}
+    cp = subprocess.run([str(Path(hadoop) / "bin/hadoop"), "classpath"], capture_output=True, text=True,
+                        check=True, env=env).stdout.strip()
+    pig_jar = Path(pig) / "pig-0.18.0-core-h3.jar"
+    run([Path(java) / "bin/javac", "-source", "8", "-target", "8", "-nowarn", "-d", classes,
+         "-cp", f"{cp}:{pig_jar}", *sources])
+    run([Path(java) / "bin/jar", "cf", build / "nasa-etl-hadoop.jar", "-C", classes, "."])
+    print(f"Built {build / 'nasa-etl-hadoop.jar'}")
+
+
 def configure():
     configure_env()
     WORK.mkdir(exist_ok=True)
@@ -177,8 +206,12 @@ def configure():
                       "https://archive.apache.org/dist/hadoop/common/hadoop-3.3.6/hadoop-3.3.6.tar.gz")
     hive = tool_dir("HIVE_HOME", "apache-hive-3.1.3-bin",
                     "https://archive.apache.org/dist/hive/hive-3.1.3/apache-hive-3.1.3-bin.tar.gz")
+    pig = tool_dir("PIG_HOME", "pig-0.18.0",
+                   ("https://dlcdn.apache.org/pig/pig-0.18.0/pig-0.18.0.tar.gz",
+                    "https://archive.apache.org/dist/pig/pig-0.18.0/pig-0.18.0.tar.gz"))
     ensure_hive_jars(hive, hadoop)
     write_hadoop_conf(hadoop)
+    build_java(hadoop, pig, java)
     local = WORK / "hive-local"
     for name in ("conf", "warehouse", "scratch", "scratch/local", "scratch/res"):
         (local / name).mkdir(parents=True, exist_ok=True)
@@ -203,7 +236,7 @@ def configure():
         for k, v in props.items()) + "</configuration>\n"
     (local / "conf/hive-site.xml").write_text(xml)
     values = {"MONGO_URI": os.environ.get("MONGO_URI", "mongodb://localhost:27017"),
-              "JAVA_HOME": java, "HADOOP_HOME": str(hadoop), "HIVE_HOME": str(hive),
+              "JAVA_HOME": java, "HADOOP_HOME": str(hadoop), "HIVE_HOME": str(hive), "PIG_HOME": str(pig),
               "HIVE_CONF_DIR": str(local / "conf"), "HADOOP_HEAPSIZE": "768"}
     for key, value in values.items():
         set_key(str(ROOT / ".env"), key, value)
@@ -350,9 +383,14 @@ def check():
     print("Hive:", configured_beeline(), "(use validation to execute real Hive queries)")
 
 
+def build():
+    """Rebuild the Java loader/job jar after editing java/ (no downloads)."""
+    build_java(os.environ["HADOOP_HOME"], os.environ["PIG_HOME"], os.environ["JAVA_HOME"])
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("action", choices=("configure", "start", "check", "stop", "cleanup"))
+    ap.add_argument("action", choices=("configure", "build", "start", "check", "stop", "cleanup"))
     try:
         globals()[ap.parse_args().action]()
     except Exception as exc:

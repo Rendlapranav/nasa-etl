@@ -45,7 +45,10 @@ def check_reference(conn, run_id, files, batch_size, max_batches=None, *, other_
             'result_rows': {k: len(want[k]) for k in ('q1', 'q2', 'q3')}}
 
 
-def scenario(name, files, batch_size, cfg_path, out, max_batches=None, engines=('mongo', 'hive')):
+ENGINES = ('mongo', 'hive', 'pig', 'mapreduce')  # fixed default order
+
+
+def scenario(name, files, batch_size, cfg_path, out, max_batches=None, engines=ENGINES):
     runs = []
     for engine in engines:
         args = [sys.executable, '-m', 'nasa_etl', '-p', engine, '-b', str(batch_size),
@@ -101,10 +104,10 @@ def main():
     group = ap.add_mutually_exclusive_group(required=True)
     group.add_argument('--sample', action='store_true', help='sample, edge cases and empty inputs')
     group.add_argument('--nasa', action='store_true', help='both official traces, complete by default')
-    ap.add_argument('--batch-size', type=int, default=1000000, help='NASA batch size; same for both engines')
+    ap.add_argument('--batch-size', type=int, default=1000000, help='NASA batch size; same for every engine')
     ap.add_argument('--max-batches', type=int, help='optional bounded NASA smoke test')
     ap.add_argument('--config', type=Path, default=DEFAULT_CONFIG)
-    ap.add_argument('--engines', nargs='+', default=['mongo', 'hive'], help='pipeline names in execution order')
+    ap.add_argument('--engines', nargs='+', default=list(ENGINES), help='pipeline names in execution order')
     a = ap.parse_args()
     if a.batch_size < 1 or (a.max_batches is not None and a.max_batches < 1):
         ap.error('batch size and max batches must be positive')

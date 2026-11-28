@@ -51,6 +51,43 @@ class HiveTests(unittest.TestCase):
             self.assertEqual(list((Path(tmp) / 'hive').iterdir()), [])
 
 
+class ChunkEngineChecks:
+    """Boundary records (bare CR, bytes above 0x7F, blank, malformed) through a real engine."""
+    engine = ''
+
+    def test_boundary_records_match_reference(self):
+        cfg = config.load_config(engine=self.engine, exclude=('postgres',))
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg['work_dir'] = tmp
+            pipe = get_pipeline(self.engine, cfg)
+            try:
+                pipe.setup()
+                records = boundary_records()
+                result = pipe.process_batch(1, iter(records))
+                ref = expected(records)
+                self.assertEqual(result.record_count, len(records))
+                self.assertEqual(result.malformed_count, ref['malformed'])
+                self.assertEqual(result.q2, ref['q2'])
+                self.assertEqual(result.q1, [(str(d), *values) for d, *values in ref['q1']])
+                self.assertEqual(len(result.q3), len(ref['q3']))
+                for d, h, errors, total, rate, hosts in result.q3:
+                    self.assertIn((d, h, errors, total, Decimal(str(rate)).quantize(Decimal('.000001')), hosts),
+                                  [(str(day), *vals) for day, *vals in ref['q3']])
+            finally:
+                pipe.teardown()
+            self.assertEqual(list((Path(tmp) / self.engine).iterdir()), [])
+
+
+@unittest.skipUnless(os.environ.get('ETL_TEST_PIG') == '1', 'set ETL_TEST_PIG=1 after running manage.py configure')
+class PigTests(ChunkEngineChecks, unittest.TestCase):
+    engine = 'pig'
+
+
+@unittest.skipUnless(os.environ.get('ETL_TEST_MAPREDUCE') == '1', 'set ETL_TEST_MAPREDUCE=1 after running manage.py configure')
+class MapReduceTests(ChunkEngineChecks, unittest.TestCase):
+    engine = 'mapreduce'
+
+
 @unittest.skipUnless(os.environ.get('ETL_TEST_INTEGRATION') == '1', 'set ETL_TEST_INTEGRATION=1 for live MongoDB/PostgreSQL')
 class DatabaseIntegrationTests(unittest.TestCase):
     def setUp(self):

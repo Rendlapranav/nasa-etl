@@ -78,13 +78,3 @@ class BasePipeline(ABC):
             )
         finally:
             self.cleanup_batch(batch_id)
-
-
-class NotImplementedPipeline(BasePipeline):
-    """Base for placeholder plugins (Pig, MapReduce)."""
-    hint = ""
-
-    def _todo(self, *a, **k):
-        raise NotImplementedError(f"'{self.name}' pipeline is a Phase 1 plugin hook. {self.hint}")
-
-    load_batch = parse_and_count = query_q1 = query_q2 = query_q3 = _todo
