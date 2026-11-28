@@ -1,38 +1,45 @@
 # NASA Log ETL
 
-This Phase 1 project processes the July and August 1995 NASA HTTP access logs with two interchangeable pipelines, Apache Hive and MongoDB. Python reads the logs in batches and writes the results and run statistics to PostgreSQL. Each engine parses the raw records, counts malformed lines, and computes three reports for each batch.
+One tool that runs the same ETL and the same three queries on the July and August 1995 NASA HTTP access logs with **four interchangeable pipelines: Apache Pig, Hadoop MapReduce, MongoDB and Apache Hive**. The user selects exactly one pipeline per run. Python only reads the raw logs in batches, hands the raw lines to the chosen engine, and writes the engine's results and run statistics to PostgreSQL. Each engine does all parsing, validation, counting and aggregation itself. A separate reporter shows the results and run metadata.
 
 - **Q1 — Daily traffic** by date and HTTP status code
 - **Q2 — Top 20 resources** by request count, with bytes transferred and distinct host counts
-- **Q3 — Hourly HTTP errors** with request counts, error rates, and distinct hosts that received errors
+- **Q3 — Hourly HTTP errors** (status 400–599) with request counts, error rates, and distinct hosts that received errors
 
-An independent Python reference verifies both pipelines. In the full dataset run, both engines agreed with the reference on all query results and batch counts across **3,461,613 records**, including **48 malformed records**. [Design (PDF)](docs/PHASE1_DESIGN.pdf) · [Phase 1 report (PDF)](docs/PHASE1_REPORT.pdf) · [Validation results](docs/TEST_RESULTS.md) · [Full dataset CSV exports](results/full_nasa/exports/)
+Every run stores two kinds of result rows, marked by `result_scope`:
 
-You can review the report and saved results directly on any machine with a PDF reader and a CSV viewer. Running the pipelines locally uses the environment described under [Setup](#setup).
+| `result_scope` | Meaning |
+| --- | --- |
+| `batch` | The answer for one batch (`batch_id` 1, 2, …) |
+| `final` | The **dataset-wide answer over every record processed in the run**, computed by the same engine, stored with `batch_id` = the last batch. Per-batch top-20 lists cannot be merged (a path ranked 21st in every batch can be first overall, and distinct hosts cannot be summed), so the engine computes the final answer itself. Its duration is stored as `runs.final_seconds` and is included in `runtime_seconds` |
+
+An independent Python reference (used by tests only, never by a pipeline) verifies every engine. On the complete dataset, all four engines agree with the reference and with each other on every per-batch and final row across **3,461,613 records**, including **48 malformed records**. [Phase 2 results](docs/TEST_RESULTS.md) · [Phase 2 report (PDF)](docs/PHASE2_REPORT.pdf) · [Phase 1 design (PDF)](docs/PHASE1_DESIGN.pdf) · [Phase 1 report (PDF)](docs/PHASE1_REPORT.pdf) · [Demo guide](docs/DEMO_GUIDE.md)
 
 ## Repository layout
 
 | Path | Contents |
 | --- | --- |
-| `nasa_etl/` | ETL command-line interface, dataset downloader, validation, and reporting |
-| `nasa_etl/pipelines/` | HiveQL queries and MongoDB aggregations |
+| `nasa_etl/` | Command-line interface (with pipeline menu), downloader, validation, comparison and reporter |
+| `nasa_etl/pipelines/` | The four engines: `queries.hql`/`final.hql` (Hive), Mongo aggregations, `pig/*.pig` (Pig Latin), and the Python launchers |
+| `java/nasa/etl/` | Java source: the MapReduce jobs, the shared regex parser, and a small Pig loader that only splits lines |
 | `nasa_etl/verification/` | Independent Python reference implementation |
-| `config/` | Default database connections, input paths, and batch settings |
-| `sql/` | PostgreSQL schema for run metadata and query results |
-| `scripts/` | Setup, service management, validation runner, and result export |
+| `config/` | Default connections, input paths and batch settings |
+| `sql/schema.sql` | PostgreSQL schema (the table definitions) |
+| `nasa_etl/db.py` | The PostgreSQL load code (writes runs, batches and results) |
+| `scripts/` | Setup (`env.sh`, `setup_wsl.sh`, `manage.py`), benchmark, export and checkers |
 | `data/samples/` | Small sample log |
 | `data/raw/` | Official dataset URLs and checksums, plus logs downloaded on demand |
-| `tests/` | Offline regressions and opt-in Hive, MongoDB and PostgreSQL tests |
-| `docs/` | Phase 1 design and report, demo guide, and test results |
-| `results/` | Saved validation reports and CSV exports |
+| `tests/` | Offline regressions and opt-in live tests |
+| `docs/` | Phase 1 and Phase 2 documents, demo guide, test results |
+| `results/` | Saved validation logs, experiment results and CSV exports |
 
-Setup and runs generate local service data, staging files, and validation output under `work/`.
+Setup and runs generate local service data, staging files and validation output under `work/`.
 
 ## Setup
 
-The local demo runs in a Linux shell and has been tested on Ubuntu under WSL2. It uses Bash and Unix file locks. Hive runs on Java 8 and Hadoop, MongoDB runs the second pipeline, and PostgreSQL stores the results. On Windows, run the commands inside Ubuntu on WSL2.
+Linux only (tested on Ubuntu under WSL2 and native Ubuntu). The code uses Bash and Unix file locks, so do not use native Windows Python. The Hadoop-family engines (Hive, Pig, MapReduce) run in **local mode on Java 8** with a project-owned Hadoop configuration (no HDFS or YARN).
 
-Start inside the supplied folder. Hive 3.1.3 needs a working path without spaces for metastore setup. These commands create a fresh working copy under your Linux home directory and enter it. Run the setup and demo commands below from that copy.
+Work in a copy whose path has **no spaces** (Hive's metastore setup requires it):
 
 ```bash
 project_dir=$(mktemp -d "$HOME/nasa-etl.XXXXXX")
@@ -40,165 +47,116 @@ cp -a . "$project_dir/"
 cd "$project_dir"
 ```
 
-For **Ubuntu 24.04**, the included installer uses APT for system packages and configures the MongoDB 8.0 repository when MongoDB is missing. Run it once to create the Python environment, configure Hive and start the databases. Package and tool downloads require internet access.
+1. **Tools.** You need Python 3.11.4+ with `venv`, an OpenJDK 8 JDK (with `javac`), PostgreSQL server binaries (no system service is needed), MongoDB 7 or newer with `mongosh`, and `gpg`/`gawk` for the optional checks. On Ubuntu 22.04 or 24.04, `bash scripts/setup_wsl.sh` installs everything with APT. On other systems install them yourself and use `--skip-system`.
+2. **Environment, in every new terminal.** Shell start-up files often export Java 11 or a Hadoop configured for YARN. This file selects Java 8 and the project's Hadoop configuration. Set `NASA_JAVA8` (a JDK 8 directory), `NASA_HADOOP_HOME` (a Hadoop 3.3.6 install) and `NASA_EXTRA_PATH` (extra directories such as MongoDB's `bin`) if yours are elsewhere.
+
+   ```bash
+   source scripts/env.sh
+   ```
+3. **Setup.** Creates the virtual environment, downloads and checksum-verifies Hive 3.1.3 and Pig 0.18.0 (and Hadoop 3.3.6 when `NASA_HADOOP_HOME` is not set), builds the Java jar, and starts PostgreSQL (private instance on port 55432) and MongoDB.
+
+   ```bash
+   bash scripts/setup_wsl.sh --skip-system
+   source .venv/bin/activate
+   ```
+4. **Data.** Download and verify the official logs (SHA-256 pinned):
+
+   ```bash
+   python -m nasa_etl.download_data
+   ```
+
+`python scripts/manage.py start` (re)starts the databases and applies `sql/schema.sql`. Run it first whenever the machine was restarted. Edit `.env` for connection settings and `config/default.yaml` for input files, batch size and engine settings. `python scripts/manage.py build` rebuilds the Java jar after editing `java/`.
+
+## Run a pipeline
+
+Without `-p` on a terminal, the tool shows a menu and you select the pipeline:
 
 ```bash
-bash scripts/setup_wsl.sh
+python -m nasa_etl -i data/raw/NASA_access_log_Jul95 -b 10000 --max-batches 2
 ```
 
-If Python 3.11.4 or newer with `venv`, Java 8, PostgreSQL and MongoDB are already installed in your Linux environment, run the same setup with `--skip-system` to use those tools. Set `PYTHON_BIN` to select your Python interpreter. Set `HADOOP_HOME` and `HIVE_HOME` to reuse existing installations. Otherwise, setup downloads and checksum-verifies Hadoop 3.3.6 and Hive 3.1.3.
+```
+Select a pipeline:
+  1) Apache Pig  [pig]
+  2) Hadoop MapReduce  [mapreduce]
+  3) MongoDB  [mongo]
+  4) Apache Hive  [hive]
+```
 
-Setup generates a private PostgreSQL password on first configuration and preserves existing credentials. Setup and `python scripts/manage.py start` apply `sql/schema.sql`, including upgrades to an existing database. New runs store exact filenames in the `input_paths` array. Older runs retain their original `input_files` display text.
-
-The default configuration starts a local PostgreSQL instance on port `55432` with database `etl_phase1_demo` and connects to MongoDB on port `27017`. The managed MongoDB service binds to loopback without authentication for single-user demos. On a shared host, point `MONGO_URI` at an authenticated service. To reclaim staging collections left by interrupted runs from this checkout, use `python scripts/manage.py cleanup`. It checks ownership records created by this version, skips active runs and respects `mongo.keep_raw`.
-
-Edit `.env` for connection settings and `config/default.yaml` for input files and batch size.
-
-## Run the demo
-
-After setup, run the local sample validation from the project root.
+Or name it directly (`pig`, `mapreduce`, `mongo` or `hive`):
 
 ```bash
-bash scripts/demo.sh
+python -m nasa_etl -p pig -i data/raw/NASA_access_log_Jul95 -b 10000 --max-batches 2
+python -m nasa_etl -p mapreduce -b 1000000      # full July + August in 4 batches
 ```
 
-The default run starts the services, runs the regression tests, and validates both pipelines on the sample log, an edge-case fixture, and empty input. A successful run prints `ALL CHECKS PASSED` and saves reports, logs, and `results.json` under `work/validation/`.
+The batch size is the number of input records per batch. Batch IDs start at 1, a short final batch counts, and the average batch size is the total records divided by the non-empty batches. The run time covers reading the input until the last result row is committed to PostgreSQL (downloads, installation, jar building and report rendering are excluded). After a run, the report prints automatically (use `--no-report` to skip it).
+
+## View and compare results
 
 ```bash
-bash scripts/demo.sh --nasa-smoke  # First 20,000 July records
-bash scripts/demo.sh --nasa        # Full July and August datasets
+python -m nasa_etl.report --run-id 12                 # execution metadata, FINAL tables, then every batch
+python -m nasa_etl.report --run-id 12 --batch-id 2    # only one batch (no final tables)
+python -m nasa_etl.report --latest-batch --max-rows 5
+python -m nasa_etl.compare_runs 12 13 14 15           # all runs must match the first, row for row
 ```
 
-Use the NASA smoke test for a short Phase 1 demonstration with real data. Both NASA modes download the official archives on demand, decompress them under `data/raw/`, and verify their SHA-256 checksums. The full run processes 3,461,613 records in four batches. [Demo guide](docs/DEMO_GUIDE.md)
+The **Execution metadata** table lists, per batch: pipeline, query name, run ID, batch ID, batch size, malformed count, process seconds, run runtime (including the final step), final-step seconds and the average batch size. Query the database directly with `psql` against the `runs`, `batches`, `q1_daily_traffic`, `q2_top_resources` and `q3_hourly_errors` tables; every row carries `pipeline_name`, `run_id`, `batch_id` and `recorded_at`.
 
-## Run the NASA pipelines individually
-
-Run these commands from the project root in the activated virtual environment after downloading the dataset.
+## Validate
 
 ```bash
-python scripts/manage.py start  # Start the local database services and initialize the reporting schema
+python -m nasa_etl.validate --sample                       # sample, edge cases (single and multi-batch) and empty input
+python -m nasa_etl.validate --nasa --batch-size 1000000    # both official traces, all four engines
+python -m nasa_etl.validate --nasa --batch-size 10000 --max-batches 2 --engines pig mapreduce
 ```
 
-### Download the NASA dataset for manual runs
-
-From the project root, activate the virtual environment after setup. Run the download command to prepare both official logs before running the NASA pipelines manually.
+Validation runs the engines in the order mongo, hive, pig, mapreduce (or the order given to `--engines`) and checks every stored row and batch statistic against the independent reference, including the dataset-wide final rows. Extra checks against the archived outputs:
 
 ```bash
-source .venv/bin/activate
-python -m nasa_etl.download_data  # Download as needed, verify SHA-256 checksums, and unpack both logs into data/raw/
+python scripts/check_whole_period.py --run-id 12 13 14 15  # final rows == results/full_nasa/whole_period/*.csv
+LC_ALL=C gawk -f scripts/check_q1.awk results/phase2/exports_e1/q1_daily_traffic.csv data/raw/NASA_access_log_Jul95 data/raw/NASA_access_log_Aug95
 ```
 
-### Smoke run on the first 20,000 July records
+(`LC_ALL=C` is required because 18 real log lines are not valid UTF-8.)
+
+## Experiments
+
+`scripts/benchmark.py` repeats full runs with the same input and batch size for every engine, rotates the engine order, verifies every run against the reference, and records total runtime and the runtime without the final step. The protocol and results are in [docs/TEST_RESULTS.md](docs/TEST_RESULTS.md).
 
 ```bash
-# Process two batches of 10,000 July records through MongoDB.
-python -m nasa_etl -p mongo -i data/raw/NASA_access_log_Jul95 -b 10000 --max-batches 2 --no-report
-
-# Process the same two batches through Hive.
-python -m nasa_etl -p hive -i data/raw/NASA_access_log_Jul95 -b 10000 --max-batches 2 --no-report
+python scripts/benchmark.py --batch-sizes 1000000 --repeats 3
+python scripts/benchmark.py --batch-sizes 250000 500000 3461613 --repeats 1
+python scripts/export_results.py --run-id 12 --run-id 13 --output results/phase2/export
 ```
-
-### Full run on July and August
-
-With the default `config/default.yaml`, these commands read July followed by August. Each pipeline processes all **3,461,613 records** in four batches.
-
-```bash
-python -m nasa_etl -p mongo -b 1000000 --no-report  # Run MongoDB on both logs
-python -m nasa_etl -p hive -b 1000000 --no-report   # Run Hive on both logs
-```
-
-### View and compare the results
-
-```bash
-python -m nasa_etl.report --latest-batch --max-rows 5  # Show up to five rows per table for the newest run's last batch
-```
-
-Pass `--run-id` to report on a specific run. To compare matching MongoDB and Hive runs, use the IDs printed by each pipeline.
-
-```bash
-python -m nasa_etl.compare_runs MONGO_ID HIVE_ID  # Compare stored query results and batch statistics
-```
-
-Replace `MONGO_ID` and `HIVE_ID` with the numeric IDs from your run.
-
-## Validate the full NASA dataset
-
-After downloading the logs and starting the services, run the full validation.
-
-```bash
-python -m nasa_etl.validate --nasa --batch-size 1000000  # Run both engines and verify all stored results
-```
-
-This checks every per-batch result against an independent Python reference. To get the exact July–August top 20 and distinct-host counts in one snapshot, run the same command with `--batch-size 3461613`. With a single batch, each engine groups all requests together. Summing the four saved top-20 tables would omit candidates and can count a host more than once.
-
-Validation defaults to MongoDB followed by Hive. Select one or more installed backends with `--engines`, for example `python -m nasa_etl.validate --sample --engines mongo`. Each selected engine is checked against the reference.
-
-### Recorded runtime comparison
-
-On the first 100,000 July records in one batch, MongoDB took 5.709 seconds and Hive took 48.582 seconds. Each engine wrote the same 70 query rows to PostgreSQL. All rows matched the independent reference. [Paired run results](results/live_verification/paired-retry.log)
-
-## Run the sample log individually
-
-Use these commands to run each pipeline directly and inspect the Hive results for the first sample batch.
-
-```bash
-source .venv/bin/activate
-python scripts/manage.py start
-python -m nasa_etl -p mongo -i data/samples/sample.log -b 2
-python -m nasa_etl -p hive -i data/samples/sample.log -b 2
-python -m nasa_etl.report --batch-id 1
-```
-
-Repeat `-i` to supply multiple log files. Relative CLI input paths start in your current directory. YAML input paths start at the configured project root.
 
 ## Run the tests
 
-Run from the project root in the activated virtual environment.
-
-### Run the suite
-
 ```bash
-python -m unittest discover -v  # Offline suite; live service tests are opt-in
+python -m unittest discover -v   # offline suite; live tests are opt-in
 ```
 
-After setup, start the services to include database and native Hive integration tests.
+With the services running, enable the live tests:
 
 ```bash
 python scripts/manage.py start
-ETL_TEST_POSTGRES=1 ETL_TEST_INTEGRATION=1 ETL_TEST_HIVE=1 python -m unittest discover -v
+ETL_TEST_POSTGRES=1 ETL_TEST_INTEGRATION=1 ETL_TEST_HIVE=1 ETL_TEST_PIG=1 ETL_TEST_MAPREDUCE=1 python -m unittest discover -v
 ```
 
-### Run one test at a time
+Single tests, for example:
 
 ```bash
-# Verify batching preserves raw content, spans files, handles empty input, and rejects zero-sized batches.
-python -m unittest -v tests.test_core.CoreTests.test_batches_preserve_raw_content_and_span_files
-
-# Verify the CLI rejects invalid batch sizes and batch limits before connecting to a database.
-python -m unittest -v tests.test_core.CoreTests.test_cli_rejects_invalid_limits_before_connections
-
-# Verify batch cleanup runs when a query fails or parsed record counts do not add up.
-python -m unittest -v tests.test_core.CoreTests.test_cleanup_on_query_failure_and_record_loss
-
-# Check the Python reference against known sample totals for requests, bytes, and malformed lines, plus hourly errors.
-python -m unittest -v tests.test_core.CoreTests.test_reference_has_known_sample_answers
-
-# Check malformed counts, the top-20 limit, and selected resource and hourly error totals on the edge-case fixture.
-python -m unittest -v tests.test_core.CoreTests.test_reference_edge_cases_and_top_twenty
-
-# Verify the report renderer prints a heading for an empty table.
-python -m unittest -v tests.test_core.CoreTests.test_empty_tables_render
-
-# With PostgreSQL running, verify that 57 / 8 rounds once to 7.13 and an empty run stores 0.00.
-ETL_TEST_POSTGRES=1 python -m unittest -v tests.test_postgres.PostgresTests.test_average_rounds_once_in_postgres
+python -m unittest -v tests.test_review.ReviewTests.test_native_regexes_match
+python -m unittest -v tests.test_core.CoreTests.test_menu_selects_each_pipeline_and_reprompts
+ETL_TEST_PIG=1 python -m unittest -v tests.test_integration.PigTests
 ```
 
-### Run end-to-end validation
+GitHub Actions runs only the offline tests (no Hadoop on the runners). The live tests cover all four engines with boundary records (bare carriage returns, bytes above 0x7F, blank and malformed lines).
 
-Start the services first. Download the dataset before the NASA smoke check.
+## Design notes
 
-```bash
-python -m nasa_etl.validate --sample  # Compare both engines against the Python reference on sample, edge-case, and empty inputs
-python -m nasa_etl.download_data --check  # Verify both local NASA logs and any existing archives
-python -m nasa_etl.validate --nasa --batch-size 10000 --max-batches 2  # Verify both engines on the first 20,000 July records
-```
+- **One regex, four copies.** The same regular expression is written in HiveQL, MongoDB's `$regexFind`, Pig Latin and Java. A test asserts that the four texts are identical.
+- **Malformed lines** are counted and reported per batch and per run, never dropped silently. A line is malformed if it does not match, contains NUL or SOH, or has an impossible calendar date. A missing or `-` byte count becomes 0.
+- **What Python does.** It slices lines into batches, writes a raw chunk (Pig, MapReduce), a Base64-framed chunk (Hive) or raw-line documents (MongoDB), starts the engine, and reads its result files. It never parses fields. Base64 and the raw documents are lossless containers for the unparsed line, used because Hive's and MongoDB's readers would otherwise split or re-encode lines.
+- **Latin-1.** 18 official lines contain bytes that are not valid UTF-8, so all engines decode the raw bytes as ISO-8859-1 (one byte, one character) so they group paths identically.
+- **Q2 tie-break:** request count descending, then resource path ascending (code-point order). **Q3 error rate** is computed as a double by the engine and rounded once to six decimals in PostgreSQL.

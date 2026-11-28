@@ -3,6 +3,8 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
+# Java 8 and the project Hadoop configuration (shell start-up files often export Java 11).
+source "$ROOT/scripts/env.sh"
 MODE="${1:---sample}"
 case "$MODE" in
   --sample|--nasa-smoke|--nasa) ;;
@@ -10,7 +12,7 @@ case "$MODE" in
 esac
 PY="$ROOT/.venv/bin/python"
 if [ ! -x "$PY" ] || [ ! -f "$ROOT/.env" ]; then
-  echo "First run: bash scripts/setup_wsl.sh (or add --skip-system if tools are installed)." >&2
+  echo "First run: bash scripts/setup_wsl.sh (add --skip-system if the tools are installed)." >&2
   exit 1
 fi
 "$PY" scripts/manage.py start
