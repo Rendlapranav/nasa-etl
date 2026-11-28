@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare both native engines on identical input at several batch sizes."""
+"""Compare the native engines on identical input at several batch sizes."""
 import argparse
 from datetime import datetime, timezone
 import json
@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from nasa_etl import config
 from nasa_etl.paths import DEFAULT_CONFIG
-from nasa_etl.validate import official_files, scenario
+from nasa_etl.validate import ENGINES, official_files, scenario
 
 
 def environment(work_dir):
@@ -28,25 +28,30 @@ def environment(work_dir):
             'ram': ram, 'work_filesystem': mount.strip(), 'block_devices': disks.splitlines()}
 
 
-def summarize(trials):
+def summarize(trials, engines=ENGINES):
+    """Total runtime plus runtime without the dataset-wide step (final_seconds), per engine and size."""
     summaries = []
     for size in sorted({trial['batch_size'] for trial in trials}):
-        for engine in ('mongo', 'hive'):
-            times = [run['runtime_seconds'] for trial in trials if trial['batch_size'] == size
-                     for run in trial['runs'] if run['pipeline'] == engine]
+        for engine in engines:
+            runs = [run for trial in trials if trial['batch_size'] == size
+                    for run in trial['runs'] if run['pipeline'] == engine]
+            times = [run['runtime_seconds'] for run in runs]
+            batch_only = [run['runtime_seconds'] - run.get('final_seconds', 0.0) for run in runs]
             summaries.append({'batch_size': size, 'pipeline': engine, 'repeats': len(times),
-                              'median_seconds': median(times), 'min_seconds': min(times), 'max_seconds': max(times)})
+                              'median_seconds': median(times), 'min_seconds': min(times), 'max_seconds': max(times),
+                              'median_batch_only_seconds': median(batch_only),
+                              'median_final_seconds': median(run.get('final_seconds', 0.0) for run in runs)})
     return summaries
 
 
-def batch_costs(summaries, record_count):
-    """Fit median seconds = per-batch cost * batches + input-wide cost."""
+def batch_costs(summaries, record_count, engines=ENGINES):
+    """Fit median seconds (without the final step) = per-batch cost * batches + input-wide cost."""
     estimates = {}
-    for engine in ('mongo', 'hive'):
+    for engine in engines:
         rows = [row for row in summaries if row['pipeline'] == engine]
         counts = [(record_count + row['batch_size'] - 1) // row['batch_size'] for row in rows]
         if len(set(counts)) >= 2 and record_count:
-            fit = linear_regression(counts, [row['median_seconds'] for row in rows])
+            fit = linear_regression(counts, [row['median_batch_only_seconds'] for row in rows])
             estimates[engine] = {'seconds_per_batch': fit.slope, 'seconds_per_record': fit.intercept / record_count}
     return estimates
 
@@ -56,8 +61,11 @@ def main():
     ap.add_argument('--config', type=Path, default=DEFAULT_CONFIG)
     ap.add_argument('--batch-sizes', type=int, nargs='+', default=[10000, 100000, 1000000])
     ap.add_argument('--repeats', type=int, default=3)
+    ap.add_argument('--engines', nargs='+', default=list(ENGINES), choices=ENGINES, help='pipelines to compare')
     ap.add_argument('--sample', action='store_true', help='exercise the runner with the five-record fixture')
     args = ap.parse_args()
+    if len(args.engines) != len(set(args.engines)):
+        ap.error('engine names must be distinct')
     if args.repeats < 1 or min(args.batch_sizes) < 1 or len(args.batch_sizes) != len(set(args.batch_sizes)):
         ap.error('provide distinct positive batch sizes and a positive repeat count')
     cfg_path = args.config.resolve()
@@ -69,12 +77,13 @@ def main():
     summary = {'environment': environment(work), 'inputs': [str(f) for f in files], 'trials': []}
     for repeat in range(args.repeats):
         for index, size in enumerate(args.batch_sizes):
-            engines = ('mongo', 'hive') if (repeat + index) % 2 == 0 else ('hive', 'mongo')
+            shift = (repeat + index) % len(args.engines)   # rotate the order so no engine always runs first
+            engines = (*args.engines[shift:], *args.engines[:shift])
             name = f'size_{size}_repeat_{repeat + 1}'
             trial = scenario(name, files, size, cfg_path, out, engines=engines)
             summary['trials'].append({'repeat': repeat + 1, 'batch_size': size, **trial})
-            summary['summary'] = summarize(summary['trials'])
-            summary['estimated_costs'] = batch_costs(summary['summary'], trial['records'])
+            summary['summary'] = summarize(summary['trials'], args.engines)
+            summary['estimated_costs'] = batch_costs(summary['summary'], trial['records'], args.engines)
             tmp = out / 'timings.json.tmp'
             tmp.write_text(json.dumps(summary, indent=2) + '\n')
             tmp.replace(out / 'timings.json')

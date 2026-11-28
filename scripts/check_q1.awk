@@ -1,16 +1,25 @@
 # Cross-check the checked-in Q1 export independently, using GNU awk on the
-# checksum-verified official traces. The first file is the unquoted Q1 CSV.
+# checksum-verified official traces. The first file is a Q1 CSV with a header row; any
+# engine found in it is checked, and only per-batch rows (result_scope = batch) are summed.
 BEGIN {
     split("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec", names)
     for (i = 1; i <= 12; i++) month[names[i]] = i
 }
 ARGIND == 1 {
-    if (FNR == 1) next
+    sub(/\r$/, "")   # Phase 1 exports are CRLF
+    if (FNR == 1) {
+        n = split($0, header, ",")
+        for (i = 1; i <= n; i++) idx[header[i]] = i
+        scoped = ("result_scope" in idx)
+        next
+    }
     split($0, col, ",")
-    if (col[1] != "mongo" && col[1] != "hive") next
-    key = col[5] "," col[6]
-    requests[col[1], key] += col[7]
-    bytes[col[1], key] += col[8]
+    if (scoped && col[idx["result_scope"]] != "batch") next
+    engine = col[idx["pipeline_name"]]
+    key = col[idx["log_date"]] "," col[idx["status_code"]]
+    requests[engine, key] += col[idx["request_count"]]
+    bytes[engine, key] += col[idx["total_bytes"]]
+    seen[engine] = 1
     keys[key] = 1
     next
 }
@@ -21,10 +30,8 @@ match($0, /^[^ ]+ [^ ]+ [^ ]+ \[([0-9]{2})\/([A-Za-z]{3})\/([0-9]{4}):[0-9:]{8} 
     keys[key] = 1
 }
 END {
-    split("mongo hive", engines)
     for (key in keys) {
-        for (i = 1; i <= 2; i++) {
-            engine = engines[i]
+        for (engine in seen) {
             if (requests[engine, key] != actual_count[key] || bytes[engine, key] != actual_bytes[key]) {
                 print "Q1 mismatch", engine, key > "/dev/stderr"
                 failed = 1
@@ -34,5 +41,5 @@ END {
         total += actual_bytes[key]
     }
     if (failed || !records) exit 1
-    printf "PASS: %d date/status groups, %d requests, %.0f bytes match both exports.\n", length(keys), records, total
+    printf "PASS: %d date/status groups, %d requests, %.0f bytes match %d engine export(s).\n", length(keys), records, total, length(seen)
 }

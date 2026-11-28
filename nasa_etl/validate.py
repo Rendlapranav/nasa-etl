@@ -90,8 +90,9 @@ def scenario(name, files, batch_size, cfg_path, out, max_batches=None, engines=E
             compare(conn, *runs)
         result = check_reference(conn, runs[0], files, batch_size, max_batches, other_runs=runs[1:])
         with conn.cursor() as cur:
-            cur.execute('SELECT run_id, pipeline_name, runtime_seconds FROM runs WHERE run_id=ANY(%s) ORDER BY run_id', (runs,))
-            result['runs'] = [{'run_id': r, 'pipeline': p, 'runtime_seconds': float(t)} for r, p, t in cur.fetchall()]
+            cur.execute('SELECT run_id, pipeline_name, runtime_seconds, final_seconds FROM runs WHERE run_id=ANY(%s) ORDER BY run_id', (runs,))
+            result['runs'] = [{'run_id': r, 'pipeline': p, 'runtime_seconds': float(t), 'final_seconds': float(f or 0)}
+                              for r, p, t, f in cur.fetchall()]
     finally:
         conn.close()
     selection = ['--batch-id', '1'] if name == 'sample' else ['--latest-batch']
