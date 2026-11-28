@@ -1,0 +1,36 @@
+# Single source of truth for connections and batch settings.
+# ${VAR} values are expanded from the environment / .env.
+project_root: ..           # resolve data/work paths from the project, not config/
+postgres:
+  host: ${PG_HOST}
+  port: ${PG_PORT}
+  dbname: ${PG_DATABASE}
+  user: ${PG_USER}
+  password: ${PG_PASSWORD}
+
+batch:
+  size: 100000            # records per batch (override with --batch-size)
+
+input:
+  files:                  # raw, decompressed NASA logs, read in this order
+    - data/raw/NASA_access_log_Jul95
+    - data/raw/NASA_access_log_Aug95
+
+work_dir: ./work          # temp raw chunk files / Hive outputs
+
+hive:                     # Hive in local mode + embedded Derby (see setup_wsl.sh)
+  cmd: ["${HIVE_HOME}/bin/beeline", "-u", "jdbc:hive2://", "-n", "etl", "--silent=true"]
+  hql_file: nasa_etl/pipelines/queries.hql
+  timeout_seconds: 1800
+
+mongo:
+  uri: ${MONGO_URI}
+  database: etl_phase1_demo
+  insert_chunk: 20000     # docs per insert_many
+  keep_raw: false         # keep raw_logs after run
+
+report:
+  max_rows: 20            # rows shown per table when printing
+
+# Third-party pipelines: name -> "module:Class" (must subclass BasePipeline)
+plugins: {}

@@ -1,0 +1,68 @@
+{
+  "sample": {
+    "records": 5,
+    "malformed": 1,
+    "batches": 3,
+    "result_rows": {
+      "q1": 3,
+      "q2": 4,
+      "q3": 2
+    },
+    "runs": [
+      {
+        "run_id": 13,
+        "pipeline": "mongo",
+        "runtime_seconds": 0.171
+      },
+      {
+        "run_id": 14,
+        "pipeline": "hive",
+        "runtime_seconds": 112.041
+      }
+    ]
+  },
+  "edge": {
+    "records": 54,
+    "malformed": 16,
+    "batches": 1,
+    "result_rows": {
+      "q1": 7,
+      "q2": 20,
+      "q3": 4
+    },
+    "runs": [
+      {
+        "run_id": 15,
+        "pipeline": "mongo",
+        "runtime_seconds": 0.066
+      },
+      {
+        "run_id": 16,
+        "pipeline": "hive",
+        "runtime_seconds": 37.748
+      }
+    ]
+  },
+  "empty": {
+    "records": 0,
+    "malformed": 0,
+    "batches": 0,
+    "result_rows": {
+      "q1": 0,
+      "q2": 0,
+      "q3": 0
+    },
+    "runs": [
+      {
+        "run_id": 17,
+        "pipeline": "mongo",
+        "runtime_seconds": 0.0
+      },
+      {
+        "run_id": 18,
+        "pipeline": "hive",
+        "runtime_seconds": 0.0
+      }
+    ]
+  }
+}
