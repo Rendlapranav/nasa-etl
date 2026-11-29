@@ -2,6 +2,8 @@
 # Push this repository to GitHub so that the contributor list shows only the team.
 #   bash scripts/publish.sh https://github.com/<you>/<repo>.git            keep the history
 #   bash scripts/publish.sh https://github.com/<you>/<repo>.git --squash    publish ONE clean commit (no old history)
+#   add --no-push (anywhere after the URL, or use the URL '-') to only clean the history and push yourself later
+# Environment: PUBLISH_NAME / PUBLISH_EMAIL set the identity without prompting.
 # What it does, in order:
 #   1. refuses to run on uncommitted changes (commit or stash first)
 #   2. makes sure git has your real name and e-mail (asks once, stores them for this repo only)
@@ -12,11 +14,14 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-URL="${1:-}"; MODE="${2:-}"
+URL="${1:-}"; shift || true
+MODE=""; NOPUSH=0
+for a in "$@"; do case "$a" in --squash) MODE=--squash ;; --no-push) NOPUSH=1 ;; esac; done
+[ "$URL" = "-" ] && NOPUSH=1
 [ -n "$URL" ] || { sed -n '2,12p' "$0"; exit 2; }
 [ -z "$(git status --porcelain)" ] || { echo "Uncommitted changes. Commit them first." >&2; exit 1; }
 
-name="$(git config user.name || true)"; email="$(git config user.email || true)"
+name="${PUBLISH_NAME:-$(git config user.name || true)}"; email="${PUBLISH_EMAIL:-$(git config user.email || true)}"
 if [ -z "$name" ] || [ "$name" = "Phase2 Team" ] || [ -z "$email" ] || [[ "$email" == *invalid* ]]; then
   read -r -p "Your name for the commits (as on GitHub): " name
   read -r -p "Your e-mail (the one verified on GitHub, or your ID+username@users.noreply.github.com): " email
@@ -39,6 +44,7 @@ else
   export FILTER_BRANCH_SQUELCH_WARNING=1
   export GIT_NAME="$name" GIT_EMAIL="$email"
   git filter-branch -f \
+    --tree-filter 'grep -rIlE "/home/[A-Za-z0-9._-]+" . --exclude-dir=.git 2>/dev/null | xargs -r sed -i -E "s#/home/[A-Za-z0-9._-]+#~#g"; true' \
     --env-filter 'export GIT_AUTHOR_NAME="$GIT_NAME" GIT_AUTHOR_EMAIL="$GIT_EMAIL" GIT_COMMITTER_NAME="$GIT_NAME" GIT_COMMITTER_EMAIL="$GIT_EMAIL"' \
     --msg-filter 'grep -viE "^(co-authored-by:|signed-off-by:.*(claude|anthropic)|.*generated with .*claude)" || true' \
     --tag-name-filter cat -- "$branch" --tags >/dev/null
@@ -57,6 +63,11 @@ if git grep -iIl -e 'claude' -e 'anthropic' -- . ':!scripts/publish.sh' | grep -
 fi
 echo "History verified: one identity, no attribution lines."
 
+if [ "$NOPUSH" = 1 ]; then
+  echo "History cleaned and verified. Not pushing (--no-push). Push later with:"
+  echo "  git remote add origin <URL> && git push -u origin $branch && git push origin --tags"
+  exit 0
+fi
 git remote remove origin >/dev/null 2>&1 || true
 git remote add origin "$URL"
 git push -u origin "$branch"
