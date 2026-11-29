@@ -7,7 +7,7 @@ step "MongoDB on the same input" \
   "python -m nasa_etl -p mongo -i $DEMO_INPUT -b $DEMO_BATCH --max-batches 2 --no-report"
 
 step "Hive on the same input" \
-  "HiveQL parses and aggregates in local mode with an embedded Derby metastore. Hive is the slowest here because every batch launches Hive and its MapReduce jobs." \
+  "HiveQL parses and aggregates in local mode with an embedded Derby metastore. Hive is the slowest here: it takes about two minutes for this small run, so explain while it runs." \
   "python -m nasa_etl -p hive -i $DEMO_INPUT -b $DEMO_BATCH --max-batches 2 --no-report"
 
 step "The rows in PostgreSQL" \

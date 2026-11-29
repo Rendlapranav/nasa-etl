@@ -1,54 +1,47 @@
 # Demo guide (live video)
 
-Run everything in a Linux terminal from the working copy (path without spaces). Use a large terminal font, and keep `.env` and any password off screen.
+Everything runs through `run.sh` (on Windows, `run.cmd`, which runs it inside WSL). Each segment prints what to say, shows the command, and waits for **Enter** before running it (`s` skips a step, `q` ends the segment). Java 8, the virtualenv and the databases are prepared automatically.
 
-## 0. Before recording
-
-```bash
-source scripts/env.sh                 # prints openjdk version "1.8.0_..." (must say 1.8)
-source .venv/bin/activate
-python scripts/manage.py start        # PostgreSQL + MongoDB (idempotent)
-python -m nasa_etl.download_data --check
-```
-
-One full rehearsal first. Every member's name and webcam must be visible during the recording.
-
-## 1. Choose a pipeline from the menu and run it
+## Before recording (once per machine)
 
 ```bash
-python -m nasa_etl -i data/raw/NASA_access_log_Jul95 -b 10000 --max-batches 2
+bash run.sh setup     # first time; asks for the sudo password, downloads about 1.5 GB
+bash run.sh check     # must end with "Ready to record."
+bash run.sh rehearse  # optional: runs every segment without pausing (about 15 minutes) and proves they work
 ```
 
-The menu appears. Choose **1 (Pig)**. The tool processes two batches of 10,000 records, writes batch results, then the dataset-wide (final) results, and prints the report: *Execution metadata* (pipeline, query name, run ID, batch ID, batch size, process seconds, runtime, final seconds, average batch size), then the FINAL tables, then each batch.
+Use a large terminal font, keep `.env` and any password off screen (the scripts never print the password), and record one full rehearsal. Every member's name and webcam must be visible.
 
-## 2. Show the rows in PostgreSQL
+## Who does what (about 15 minutes)
+
+| Who | Command | What is shown |
+| --- | --- | --- |
+| Person 1 | `bash run.sh person 1` | Introduction, layout, the shared pipeline interface, registry, menu help, the regex-identity test |
+| Person 2 | `bash run.sh person 2` | Data checks and data facts, validity rules, the independent reference, test suite, PostgreSQL schema, optional full sample validation (about 6 minutes, `s` skips) |
+| Person 3 | `bash run.sh person 3` | **Live:** the pipeline menu (choose 1 = Pig), then MapReduce, then `compare_runs` |
+| Person 4 | `bash run.sh person 4` | MongoDB and Hive runs, the rows in PostgreSQL (`psql`), run metadata, four-way `compare_runs`, the reporter |
+| Person 5 | `bash run.sh person 5` | Full-dataset correctness, true dataset-wide top 20, runtime and batch-size tables, the PDF report |
+| Everyone | `bash run.sh lessons` | Comparison of the four pipelines and one lesson learned per member |
+
+Segments are independent: run them in any order or alone. Person 4's comparison uses the newest Pig, MapReduce, MongoDB and Hive runs, so run person 3 first if the database is fresh. `bash run.sh all` runs every segment in order, for a single presenter.
+
+To type commands live instead, use `bash run.sh shell` (a terminal with everything prepared). Useful commands there:
 
 ```bash
-psql "host=127.0.0.1 port=55432 dbname=etl_phase1_demo user=etl_user" \
-  -c "select pipeline_name, run_id, batch_id, result_scope, resource_path, request_count, recorded_at from q2_top_resources order by id desc limit 6"
+python -m nasa_etl -i data/raw/NASA_access_log_Jul95 -b 10000 --max-batches 2    # menu appears
+python -m nasa_etl -p hive -i data/raw/NASA_access_log_Jul95 -b 10000 --max-batches 2
+python -m nasa_etl.report --run-id 12 --batch-id 1
+python -m nasa_etl.compare_runs 12 13
 ```
 
-(`psql` asks for the password stored in `.env` as `PG_PASSWORD`; type it without showing the file.)
+## Publishing the repository
 
-## 3. Second pipeline and comparison
-
-```bash
-python -m nasa_etl -p mapreduce -i data/raw/NASA_access_log_Jul95 -b 10000 --max-batches 2 --no-report
-python -m nasa_etl.compare_runs PIG_RUN_ID MAPREDUCE_RUN_ID
-```
-
-Replace the IDs with the run IDs printed by the two runs. `PASS` means metadata, batch counts and every Q1–Q3 row (batch and final) are identical. Optionally run `-p mongo` or `-p hive` on the same input and add its ID to `compare_runs`.
-
-## 4. Results
-
-Show [docs/TEST_RESULTS.md](TEST_RESULTS.md) (all four engines match the independent reference on all 3,461,613 records, runtime tables) and the Git repository.
-
-Suggested segments (one member each): intro and architecture; design and equivalence; live demo of Pig and MapReduce; MongoDB and Hive plus PostgreSQL rows; results and comparison; lessons learned (all members).
+After recording, push with `bash run.sh publish https://github.com/YOU/REPO.git` (add `--squash` for one clean commit). It asks for your name and e-mail once, removes any tool-attribution trailers (such as `Co-Authored-By`), rewrites every commit's author to you so that GitHub's contributor list shows only the team, checks the result, and pushes the branch and the tags. You must be logged in to GitHub first (`gh auth login`, or a personal access token when git asks for a password).
 
 ## Offline sample check
 
 ```bash
-bash scripts/setup_wsl.sh --skip-system
+bash run.sh test        # offline tests, seconds
 bash scripts/demo.sh --sample
 ```
 

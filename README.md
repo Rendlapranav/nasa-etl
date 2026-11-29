@@ -26,7 +26,9 @@ An independent Python reference (used by tests only, never by a pipeline) verifi
 | `config/` | Default connections, input paths and batch settings |
 | `sql/schema.sql` | PostgreSQL schema (the table definitions) |
 | `nasa_etl/db.py` | The PostgreSQL load code (writes runs, batches and results) |
-| `scripts/` | Setup (`env.sh`, `setup_wsl.sh`, `manage.py`), benchmark, export and checkers |
+| `run.sh`, `run.cmd` | One entry point: setup, preflight check, per-person demo segments, prepared shell, publish (`run.cmd` starts it from Windows) |
+| `demo/` | The demo scripts, one per presenter, plus the all-hands segment |
+| `scripts/` | Setup (`env.sh`, `setup_wsl.sh`, `manage.py`), benchmark, export, `publish.sh` and checkers |
 | `data/samples/` | Small sample log |
 | `data/raw/` | Official dataset URLs and checksums, plus logs downloaded on demand |
 | `tests/` | Offline regressions and opt-in live tests |
@@ -35,7 +37,23 @@ An independent Python reference (used by tests only, never by a pipeline) verifi
 
 Setup and runs generate local service data, staging files and validation output under `work/`.
 
-## Setup
+## Quick start with `run.sh`
+
+Everything below is also available through one file. It selects Java 8, the Hadoop configuration and the virtualenv and starts the databases itself, so you never source or export anything by hand.
+
+```bash
+bash run.sh setup        # first time only: tools, virtualenv, Hive/Pig/Hadoop, NASA logs, jar, databases
+bash run.sh check        # preflight: PASS/FAIL per requirement
+bash run.sh              # interactive menu (one entry per presenter)
+bash run.sh person 3     # run presenter 3's segment, step by step
+bash run.sh shell        # a ready terminal for typing commands live
+```
+
+**Windows:** install WSL2 with Ubuntu once (`wsl --install -d Ubuntu-24.04` in an administrator PowerShell, restart, open Ubuntu once), then double-click `run.cmd` or run `run.cmd setup` from a terminal in this folder. It runs `run.sh` inside WSL and, because the Linux tools need a plain Linux path, works on a copy in the Linux home directory (`~/nasa-etl`). Do not run the Python code with native Windows Python.
+
+Segments for the video are described in [docs/DEMO_GUIDE.md](docs/DEMO_GUIDE.md). `bash run.sh install-alias` adds an `nasa` alias to `~/.bashrc` (it deliberately does not force Java 8 on your other work).
+
+## Setup (manual steps)
 
 Linux only (tested on Ubuntu under WSL2 and native Ubuntu). The code uses Bash and Unix file locks, so do not use native Windows Python. The Hadoop-family engines (Hive, Pig, MapReduce) run in **local mode on Java 8** with a project-owned Hadoop configuration (no HDFS or YARN).
 
