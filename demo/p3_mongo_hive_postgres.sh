@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
-# PERSON 4 - MongoDB, Hive and the PostgreSQL rows (about 4 minutes)
+# P3 - MongoDB, Hive and the PostgreSQL rows (about 5 minutes)
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"; ensure_env && ensure_services || exit 1
+
+step "PostgreSQL schema (where all four pipelines write)" \
+  "Every result row carries pipeline_name, run_id, batch_id, recorded_at and result_scope: batch for a per-batch answer, final for the dataset-wide answer computed by the engine. sql/schema.sql is the schema and nasa_etl/db.py the load code." \
+  "sed -n '/CREATE TABLE IF NOT EXISTS q2_top_resources/,/ix_q2_run_batch/p' sql/schema.sql"
 
 step "MongoDB on the same input" \
   "Raw lines are stored as documents; the aggregation pipeline parses them inside MongoDB with a regex." \
@@ -22,12 +26,12 @@ step "Run metadata for all four pipelines" \
 
 step "All four pipelines agree" \
   "Pig, MapReduce, MongoDB and Hive: the stored results are identical row for row." \
-  'python -m nasa_etl.compare_runs "$(latest_run pig)" "$(latest_run mapreduce)" "$(latest_run mongo)" "$(latest_run hive)"' \
+  'python -m nasa_etl.compare_runs "$(demo_run pig)" "$(demo_run mapreduce)" "$(demo_run mongo)" "$(demo_run hive)"' \
   'python -m nasa_etl.compare_runs PIG_ID MAPREDUCE_ID MONGO_ID HIVE_ID'
 
 step "The separate reporter" \
   "The reporter is its own program. Here: run metadata and one batch of the Hive run." \
-  'python -m nasa_etl.report --run-id "$(latest_run hive)" --batch-id 1 --max-rows 5' \
+  'python -m nasa_etl.report --run-id "$(demo_run hive)" --batch-id 1 --max-rows 5' \
   'python -m nasa_etl.report --run-id HIVE_RUN_ID --batch-id 1 --max-rows 5'
 
-talk "Hand over" "Next: full-dataset results and the comparison (person 5)."
+talk "Hand over" "Next: full-dataset results and the comparison (P4)."

@@ -12,18 +12,17 @@ bash run.sh rehearse  # optional: runs every segment without pausing (about 15 m
 
 Use a large terminal font, keep `.env` and any password off screen (the scripts never print the password), and record one full rehearsal. Every member's name and webcam must be visible.
 
-## Who does what (about 15 minutes)
+## Who does what: four parts, P1 to P4 (about 15 minutes)
 
-| Who | Command | What is shown |
+| Part | Command | What is shown |
 | --- | --- | --- |
-| Person 1 | `bash run.sh person 1` | Introduction, layout, the shared pipeline interface, registry, menu help, the regex-identity test |
-| Person 2 | `bash run.sh person 2` | Data checks and data facts, validity rules, the independent reference, test suite, PostgreSQL schema, optional full sample validation (about 6 minutes, `s` skips) |
-| Person 3 | `bash run.sh person 3` | **Live:** the pipeline menu (choose 1 = Pig), then MapReduce, then `compare_runs` |
-| Person 4 | `bash run.sh person 4` | MongoDB and Hive runs, the rows in PostgreSQL (`psql`), run metadata, four-way `compare_runs`, the reporter |
-| Person 5 | `bash run.sh person 5` | Full-dataset correctness, true dataset-wide top 20, runtime and batch-size tables, the PDF report |
-| Everyone | `bash run.sh lessons` | Comparison of the four pipelines and one lesson learned per member |
+| **P1** | `bash run.sh p1` | Introduction, layout, the shared pipeline interface, registry, the one-regex-four-copies test, data checks and data facts, validity rules, the independent reference, test suite, optional full sample validation (about 6 minutes, `s` skips) |
+| **P2** | `bash run.sh p2` | **Live:** the pipeline menu (choose 1 = Pig), then MapReduce, then `compare_runs` |
+| **P3** | `bash run.sh p3` | PostgreSQL schema, MongoDB and Hive runs, the rows in PostgreSQL (`psql`), run metadata, four-way `compare_runs`, the reporter |
+| **P4** | `bash run.sh p4` | Full-dataset correctness, true dataset-wide top 20, runtime and batch-size tables, the PDF report |
+| **All** | `bash run.sh lessons` | Comparison of the four pipelines and one lesson learned per member |
 
-Segments are independent: run them in any order or alone. Person 4's comparison uses the newest Pig, MapReduce, MongoDB and Hive runs, so run person 3 first if the database is fresh. `bash run.sh all` runs every segment in order, for a single presenter.
+**Every member can run every part.** Each part is self-contained: it prepares the environment itself and, if a run it needs does not exist yet, it creates it first. So any of you can rehearse any part, take over another's part, or run all of them (`bash run.sh all`). For the video, each presenter runs their own part on camera in order P1, P2, P3, P4, then the all-hands segment.
 
 To type commands live instead, use `bash run.sh shell` (a terminal with everything prepared). Useful commands there:
 

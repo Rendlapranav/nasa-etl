@@ -2,8 +2,8 @@
 # One entry point for the whole project and the demo video.
 #   bash run.sh                 interactive menu
 #   bash run.sh setup           install/configure everything (first time only)
-#   bash run.sh person N        run the segment of person N (1-5), step by step
-#   bash run.sh all             every segment in order (+ all-hands)
+#   bash run.sh p1 .. p4        run presenter P1..P4's part of the demo, step by step (anyone can run any part)
+#   bash run.sh all             every part in order (+ all-hands)
 #   bash run.sh shell           a terminal with Java 8, the virtualenv and the services ready
 #   bash run.sh help            all commands
 # It sets up Java 8, the Hadoop config, the virtualenv and the databases itself, so you never
@@ -43,11 +43,14 @@ First time on a machine
                           build the Java jar, start the databases. Use --skip-system if the tools are already installed.
   check                   preflight: tools, Java 8, services, data, one-line verdicts
 
-Demo (one command per person; each step waits for Enter so you can talk)
-  person 1..5             1 intro/architecture, 2 design, 3 Pig+MapReduce live, 4 Mongo+Hive+PostgreSQL, 5 results
-  lessons                 all-hands comparison and lessons
-  all                     every segment in order
-  rehearse                all segments without waiting (about 10 minutes): proves the demo works before recording
+Demo: four parts, P1 to P4 (each step waits for Enter so you can talk; every part runs on its own, on any machine)
+  p1                      P1  intro, architecture, data facts, design and equivalence strategy
+  p2                      P2  live demo: pipeline menu (Pig), MapReduce, compare
+  p3                      P3  PostgreSQL schema, MongoDB, Hive, rows in PostgreSQL, four-way compare, reporter
+  p4                      P4  full-dataset results, runtime tables, the PDF report
+  lessons                 all members: comparison and lessons learned
+  all                     P1..P4 and lessons in order
+  rehearse                all parts without waiting (about 15 minutes): proves the demo works before recording
   shell                   a prepared terminal for typing commands live (Java 8, venv, services running)
 
 Other
@@ -62,10 +65,10 @@ TXT
 
 run_segment() {
   local f
-  case "$1" in
-    1) f=person1_intro.sh ;; 2) f=person2_design.sh ;; 3) f=person3_pig_mapreduce.sh ;;
-    4) f=person4_mongo_hive_postgres.sh ;; 5) f=person5_results.sh ;; lessons) f=all_hands.sh ;;
-    *) echo "Person must be 1-5."; return 2 ;;
+  case "${1,,}" in
+    1|p1) f=p1_intro_design.sh ;; 2|p2) f=p2_pig_mapreduce.sh ;; 3|p3) f=p3_mongo_hive_postgres.sh ;;
+    4|p4) f=p4_results.sh ;; lessons) f=all_hands.sh ;;
+    *) echo "Choose p1, p2, p3, p4 or lessons."; return 2 ;;
   esac
   bash "$ROOT/demo/$f"
 }
@@ -144,7 +147,7 @@ MARK_END="# <<< nasa-etl alias <<<"
 cmd_install_alias() {
   grep -qF "$MARK_BEGIN" "$HOME/.bashrc" 2>/dev/null && { echo "Alias already installed."; return 0; }
   printf '\n%s\nalias nasa=%q\n%s\n' "$MARK_BEGIN" "bash $ROOT/run.sh" "$MARK_END" >> "$HOME/.bashrc"
-  echo "Added to ~/.bashrc. Open a new terminal, then type: nasa person 3   (or: nasa shell)"
+  echo "Added to ~/.bashrc. Open a new terminal, then type: nasa p3   (or: nasa shell)"
   echo "Java 8 is NOT forced on your other terminals: nasa selects it only for its own commands."
 }
 cmd_uninstall_alias() {
@@ -155,8 +158,8 @@ cmd_uninstall_alias() {
 cmd_rehearse() {
   ensure_env && ensure_services || return 1
   export DEMO_AUTO=1
-  for p in 1 2 3 4 5 lessons; do run_segment "$p" < /dev/null || { echo "${RD}Segment $p failed${RS}"; return 1; }; done
-  echo "${GR}Rehearsal finished: every segment ran.${RS}"
+  for p in p1 p2 p3 p4 lessons; do run_segment "$p" < /dev/null || { echo "${RD}Part $p failed${RS}"; return 1; }; done
+  echo "${GR}Rehearsal finished: every part ran.${RS}"
 }
 
 menu() {
@@ -164,18 +167,17 @@ menu() {
     cat <<TXT
 
 ${B}NASA Log ETL - demo menu${RS}
-  1) Person 1  Intro and architecture
-  2) Person 2  Design and equivalence
-  3) Person 3  Live demo: Pig + MapReduce
-  4) Person 4  MongoDB + Hive + PostgreSQL rows
-  5) Person 5  Results and comparison
+  1) P1  Intro, architecture, design and equivalence
+  2) P2  Live demo: Pig (menu) + MapReduce + compare
+  3) P3  PostgreSQL, MongoDB, Hive, comparison and reporter
+  4) P4  Results and runtime comparison
   L) All members: comparison and lessons
-  A) All segments in order
+  A) Everything in order
   S) Prepared terminal (shell)    C) Preflight check    T) Tests    Q) Quit
 TXT
     read -r -p "Choose: " c || return 0
     case "$c" in
-      [1-5]) run_segment "$c" ;; [Ll]) run_segment lessons ;; [Aa]) for p in 1 2 3 4 5 lessons; do run_segment "$p"; done ;;
+      [1-4]) run_segment "$c" ;; [Ll]) run_segment lessons ;; [Aa]) for p in p1 p2 p3 p4 lessons; do run_segment "$p"; done ;;
       [Ss]) cmd_shell ;; [Cc]) cmd_check ;; [Tt]) ensure_env && python -m unittest discover ;; [Qq]) return 0 ;;
     esac
   done
@@ -185,9 +187,10 @@ case "${1:-menu}" in
   menu) menu ;;
   setup) shift; cmd_setup "${1:-}" ;;
   check) cmd_check ;;
+  p1|p2|p3|p4|P1|P2|P3|P4) run_segment "$1" ;;
   person) run_segment "${2:-}" ;;
   lessons) run_segment lessons ;;
-  all) for p in 1 2 3 4 5 lessons; do run_segment "$p"; done ;;
+  all) for p in p1 p2 p3 p4 lessons; do run_segment "$p"; done ;;
   rehearse) cmd_rehearse ;;
   shell) cmd_shell ;;
   status) cmd_status ;;

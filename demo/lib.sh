@@ -64,6 +64,30 @@ print(cur.fetchone()[0] or "")
 PY
 }
 
+# Id of the newest completed demo run of a pipeline (2 batches of 10,000 July records). If none exists yet,
+# the run is executed first, so every part (P1-P4) works on its own, in any order, on a fresh database.
+demo_run() {
+  local id
+  id=$(_demo_run_id "$1")
+  if [ -z "$id" ]; then
+    echo "${DIM}(no demo run of $1 yet; running it first)${RS}" >&2
+    python -m nasa_etl -p "$1" -i "$DEMO_INPUT" -b "$DEMO_BATCH" --max-batches 2 --no-report >&2 || return 1
+    id=$(_demo_run_id "$1")
+  fi
+  printf '%s' "$id"
+}
+_demo_run_id() {
+  python - "$1" "$DEMO_BATCH" <<'PY'
+import sys
+from nasa_etl import config, db
+conn = db.connect(config.load_config())
+cur = conn.cursor()
+cur.execute("select max(run_id) from runs where pipeline_name=%s and status='completed' and batch_size_config=%s "
+            "and non_empty_batches=2 and total_processed_records=%s", (sys.argv[1], int(sys.argv[2]), 2 * int(sys.argv[2])))
+print(cur.fetchone()[0] or "")
+PY
+}
+
 # psql against the project's private PostgreSQL; the password never appears on screen or in argv.
 demo_psql() {
   local conn

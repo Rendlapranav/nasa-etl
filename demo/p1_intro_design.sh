@@ -1,6 +1,30 @@
 #!/usr/bin/env bash
-# PERSON 2 - Design, data facts and equivalence strategy (about 3 minutes)
+# P1 - Introduction, architecture, design and equivalence strategy (about 5 minutes)
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"; ensure_env && ensure_services || exit 1
+
+talk "Introduce yourselves" \
+  "Each member says their name on camera." \
+  "Problem: one tool that runs the SAME ETL and the SAME three queries on the NASA July+August 1995 logs with Pig, MapReduce, MongoDB or Hive, chosen by the user, and stores results in PostgreSQL."
+
+step "Project layout" \
+  "The controller is Python. The four engines live in nasa_etl/pipelines (HiveQL, Pig Latin, Mongo aggregations) and java/ (MapReduce). sql/schema.sql and nasa_etl/db.py are the PostgreSQL schema and load code." \
+  "ls; echo; ls nasa_etl nasa_etl/pipelines nasa_etl/pipelines/pig java/nasa/etl"
+
+step "One interface for every pipeline" \
+  "BasePipeline is a template: load batch, parse and count, Q1, Q2, Q3, finalize. Every engine implements it, and the result schema is enforced in one place. Python never parses fields." \
+  "sed -n '/^class BasePipeline/,/def process_batch/p' nasa_etl/pipelines/base.py | head -50"
+
+step "The pipeline registry" \
+  "Four names map to four classes. The user selects exactly one per run." \
+  "sed -n '1,20p' nasa_etl/pipelines/__init__.py"
+
+step "The command line and the pipeline menu" \
+  "Without -p on a terminal the tool shows a menu. We will use it in the live demo." \
+  "python -m nasa_etl --help"
+
+step "Equivalence rule: one regex, four copies" \
+  "The same regular expression is written in HiveQL, Mongo, Pig and Java, and a test proves the four texts are identical." \
+  "python -m unittest -v tests.test_review.ReviewTests.test_native_regexes_match 2>&1 | tail -6"
 
 step "The official data" \
   "Both files are the official NASA logs with pinned SHA-256 checksums. We never modify them." \
@@ -22,12 +46,8 @@ step "Offline test suite" \
   "33 tests, including live tests for all four engines when the services run." \
   "python -m unittest discover 2>&1 | tail -4"
 
-step "PostgreSQL schema" \
-  "Every result row carries pipeline_name, run_id, batch_id, recorded_at and result_scope: batch for per-batch answers, final for the dataset-wide answer computed by the engine." \
-  "sed -n '/CREATE TABLE IF NOT EXISTS q2_top_resources/,/ix_q2_run_batch/p' sql/schema.sql"
-
 step "OPTIONAL: full sample validation on all four engines (about 6 minutes)" \
   "Runs sample, edge, multi-batch, calendar and empty inputs on Mongo, Hive, Pig and MapReduce and checks every row against the reference. Press s to skip if time is short." \
   "python -m nasa_etl.validate --sample"
 
-talk "Hand over" "Next: live demo of Pig and MapReduce (person 3)."
+talk "Hand over" "Next: the live demo of Pig and MapReduce (P2)."

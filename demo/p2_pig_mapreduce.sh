@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PERSON 3 - Live demo: choose Pig from the menu, then MapReduce, then compare (about 4 minutes)
+# P2 - Live demo: choose Pig from the menu, then MapReduce, then compare (about 4 minutes)
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"; ensure_env && ensure_services || exit 1
 # Live: no -p, so the menu appears. Rehearsal (DEMO_AUTO=1) has no keyboard, so it names the pipeline.
 DEMO_PIGFLAG=""; [ "${DEMO_AUTO:-0}" = 1 ] && DEMO_PIGFLAG="-p pig"
@@ -17,7 +17,7 @@ step "Same input, MapReduce" \
 
 step "Prove Pig and MapReduce give identical results" \
   "compare_runs checks run metadata, batch counts and every Q1-Q3 row, per batch and final. PASS means identical." \
-  'python -m nasa_etl.compare_runs "$(latest_run pig)" "$(latest_run mapreduce)"' \
+  'python -m nasa_etl.compare_runs "$(demo_run pig)" "$(demo_run mapreduce)"' \
   'python -m nasa_etl.compare_runs PIG_RUN_ID MAPREDUCE_RUN_ID'
 
-talk "Hand over" "Next: MongoDB, Hive and the PostgreSQL rows (person 4)."
+talk "Hand over" "Next: MongoDB, Hive and the PostgreSQL rows (P3)."

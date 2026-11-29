@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PERSON 5 - Full-dataset results and runtime comparison (about 3 minutes)
+# P4 - Full-dataset results and runtime comparison (about 3 minutes)
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"; ensure_env || exit 1
 
 step "Correctness on the full dataset" \

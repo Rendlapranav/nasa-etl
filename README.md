@@ -13,7 +13,7 @@ Every run stores two kinds of result rows, marked by `result_scope`:
 | `batch` | The answer for one batch (`batch_id` 1, 2, …) |
 | `final` | The **dataset-wide answer over every record processed in the run**, computed by the same engine, stored with `batch_id` = the last batch. Per-batch top-20 lists cannot be merged (a path ranked 21st in every batch can be first overall, and distinct hosts cannot be summed), so the engine computes the final answer itself. Its duration is stored as `runs.final_seconds` and is included in `runtime_seconds` |
 
-An independent Python reference (used by tests only, never by a pipeline) verifies every engine. On the complete dataset, all four engines agree with the reference and with each other on every per-batch and final row across **3,461,613 records**, including **48 malformed records**. [Phase 2 results](docs/TEST_RESULTS.md) · [Phase 2 report (PDF)](docs/PHASE2_REPORT.pdf) · [Phase 1 design (PDF)](docs/PHASE1_DESIGN.pdf) · [Phase 1 report (PDF)](docs/PHASE1_REPORT.pdf) · [Demo guide](docs/DEMO_GUIDE.md)
+An independent Python reference (used by tests only, never by a pipeline) verifies every engine. On the complete dataset, all four engines agree with the reference and with each other on every per-batch and final row across **3,461,613 records**, including **48 malformed records**. **New here? Read [docs/TEAM_GUIDE.md](docs/TEAM_GUIDE.md) first.** [Phase 2 results](docs/TEST_RESULTS.md) · [Phase 2 report (PDF)](docs/PHASE2_REPORT.pdf) · [Phase 1 design (PDF)](docs/PHASE1_DESIGN.pdf) · [Phase 1 report (PDF)](docs/PHASE1_REPORT.pdf) · [Demo guide](docs/DEMO_GUIDE.md)
 
 ## Repository layout
 
@@ -45,7 +45,7 @@ Everything below is also available through one file. It selects Java 8, the Hado
 bash run.sh setup        # first time only: tools, virtualenv, Hive/Pig/Hadoop, NASA logs, jar, databases
 bash run.sh check        # preflight: PASS/FAIL per requirement
 bash run.sh              # interactive menu (one entry per presenter)
-bash run.sh person 3     # run presenter 3's segment, step by step
+bash run.sh p3           # run presenter P3's part of the demo, step by step (p1, p2, p3, p4)
 bash run.sh shell        # a ready terminal for typing commands live
 ```
 
