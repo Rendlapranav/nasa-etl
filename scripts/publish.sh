@@ -41,12 +41,12 @@ else
   git filter-branch -f \
     --env-filter 'export GIT_AUTHOR_NAME="$GIT_NAME" GIT_AUTHOR_EMAIL="$GIT_EMAIL" GIT_COMMITTER_NAME="$GIT_NAME" GIT_COMMITTER_EMAIL="$GIT_EMAIL"' \
     --msg-filter 'grep -viE "^(co-authored-by:|signed-off-by:.*(claude|anthropic)|.*generated with .*claude)" || true' \
-    --tag-name-filter cat -- --all >/dev/null
+    --tag-name-filter cat -- "$branch" --tags >/dev/null
 fi
 
 # Verification: nothing but the chosen identity, and no attribution text, may remain.
-bad_people="$(git log --all --format='%an <%ae>%n%cn <%ce>' | sort -u | grep -v -F "$name <$email>" || true)"
-bad_text="$(git log --all --format=%B | grep -iE 'co-authored-by|claude|anthropic|generated with' || true)"
+bad_people="$(git log "$branch" --tags --format='%an <%ae>%n%cn <%ce>' | sort -u | grep -v -F "$name <$email>" || true)"
+bad_text="$(git log "$branch" --tags --format=%B | grep -iE 'co-authored-by|claude|anthropic|generated with' || true)"
 if [ -n "$bad_people$bad_text" ]; then
   echo "Verification failed, nothing was pushed:" >&2; echo "$bad_people$bad_text" >&2
   echo "Restore with: git reset --hard $backup" >&2; exit 1
