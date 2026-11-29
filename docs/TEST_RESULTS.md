@@ -46,7 +46,7 @@ With a single batch the final step is skipped (the batch result already covers e
 - Setup, downloads and jar building are outside the timed window.
 - All engines are in local single-machine mode. This says nothing about cluster performance, where MapReduce, Pig and Hive scale out and MongoDB would need sharding.
 - E3 has one repeat per cell and E1 timings (run IDs 77-80: Mongo 113.5 s, Hive 366.4 s, Pig 165.1 s, MapReduce 61.5 s) are one more sample of E2's setting.
-- GitHub Actions runs only the offline tests (no Hadoop on the runners). The live tests use real Hive, Pig, MapReduce, MongoDB and PostgreSQL.
+- GitHub Actions runs the offline tests on every push and a MongoDB + PostgreSQL job nightly or on demand (no Hadoop on the runners). The live tests use real Hive, Pig, MapReduce, MongoDB and PostgreSQL.
 - Data facts that shaped the design: July has no final newline; 18 lines contain bytes that are not valid UTF-8 (8 of them are valid records, all status 404); 7 lines contain SOH, all malformed anyway. Hence every engine decodes raw bytes as Latin-1 and Hadoop splits only at LF.
 
 ## Environment and setup notes

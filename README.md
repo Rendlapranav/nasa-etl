@@ -13,7 +13,7 @@ Every run stores two kinds of result rows, marked by `result_scope`:
 | `batch` | The answer for one batch (`batch_id` 1, 2, …) |
 | `final` | The **dataset-wide answer over every record processed in the run**, computed by the same engine, stored with `batch_id` = the last batch. Per-batch top-20 lists cannot be merged (a path ranked 21st in every batch can be first overall, and distinct hosts cannot be summed), so the engine computes the final answer itself. Its duration is stored as `runs.final_seconds` and is included in `runtime_seconds` |
 
-An independent Python reference (used by tests only, never by a pipeline) verifies every engine. On the complete dataset, all four engines agree with the reference and with each other on every per-batch and final row across **3,461,613 records**, including **48 malformed records**. **New here? Read [docs/TEAM_GUIDE.md](docs/TEAM_GUIDE.md) first.** [Phase 2 results](docs/TEST_RESULTS.md) · [Phase 2 report (PDF)](docs/PHASE2_REPORT.pdf) · [Phase 1 design (PDF)](docs/PHASE1_DESIGN.pdf) · [Phase 1 report (PDF)](docs/PHASE1_REPORT.pdf) · [Demo guide](docs/DEMO_GUIDE.md)
+An independent Python reference (used by tests only, never by a pipeline) verifies every engine. On the complete dataset, all four engines agree with the reference and with each other on every per-batch and final row across **3,461,613 records**, including **48 malformed records**. [Phase 2 results](docs/TEST_RESULTS.md) · [Phase 2 report (PDF)](docs/PHASE2_REPORT.pdf) · [Phase 1 design (PDF)](docs/PHASE1_DESIGN.pdf) · [Phase 1 report (PDF)](docs/PHASE1_REPORT.pdf) · [Demo guide](docs/DEMO_GUIDE.md)
 
 ## Repository layout
 
@@ -26,9 +26,9 @@ An independent Python reference (used by tests only, never by a pipeline) verifi
 | `config/` | Default connections, input paths and batch settings |
 | `sql/schema.sql` | PostgreSQL schema (the table definitions) |
 | `nasa_etl/db.py` | The PostgreSQL load code (writes runs, batches and results) |
-| `run.sh`, `run.cmd` | One entry point: setup, preflight check, per-person demo segments, prepared shell, publish (`run.cmd` starts it from Windows) |
+| `run.sh`, `run.cmd` | One entry point: setup, preflight check, per-person demo segments, prepared shell (`run.cmd` starts it from Windows) |
 | `demo/` | The demo scripts, one per presenter, plus the all-hands segment |
-| `scripts/` | Setup (`env.sh`, `setup_wsl.sh`, `manage.py`), benchmark, export, `publish.sh` and checkers |
+| `scripts/` | Setup (`env.sh`, `setup_wsl.sh`, `manage.py`), benchmark, export and checkers |
 | `data/samples/` | Small sample log |
 | `data/raw/` | Official dataset URLs and checksums, plus logs downloaded on demand |
 | `tests/` | Offline regressions and opt-in live tests |
@@ -49,7 +49,7 @@ bash run.sh p3           # run presenter P3's part of the demo, step by step (p1
 bash run.sh shell        # a ready terminal for typing commands live
 ```
 
-**Windows:** install WSL2 with Ubuntu once (`wsl --install -d Ubuntu-24.04` in an administrator PowerShell, restart, open Ubuntu once), then double-click `run.cmd` or run `run.cmd setup` from a terminal in this folder. It runs `run.sh` inside WSL and, because the Linux tools need a plain Linux path, works on a copy in the Linux home directory (`~/nasa-etl`). Do not run the Python code with native Windows Python.
+**Windows:** install WSL2 with Ubuntu once (`wsl --install -d Ubuntu-24.04` in an administrator PowerShell, restart, open Ubuntu once), then double-click `run.cmd` or run `run.cmd setup` from a terminal in this folder. It runs `run.sh` inside WSL and, because the Linux tools need a plain Linux path, works on a copy in the Linux home directory (`~/nasa-etl-run`, refreshed automatically when this folder changes). Do not run the Python code with native Windows Python.
 
 Segments for the video are described in [docs/DEMO_GUIDE.md](docs/DEMO_GUIDE.md). `bash run.sh install-alias` adds an `nasa` alias to `~/.bashrc` (it deliberately does not force Java 8 on your other work).
 
@@ -169,7 +169,7 @@ python -m unittest -v tests.test_core.CoreTests.test_menu_selects_each_pipeline_
 ETL_TEST_PIG=1 python -m unittest -v tests.test_integration.PigTests
 ```
 
-GitHub Actions runs only the offline tests (no Hadoop on the runners). The live tests cover all four engines with boundary records (bare carriage returns, bytes above 0x7F, blank and malformed lines).
+GitHub Actions runs the offline tests on every push, and a second job with real MongoDB and PostgreSQL nightly or on demand (there is no Hadoop on the runners, so Hive, Pig and MapReduce are tested only locally). The live tests cover all four engines with boundary records (bare carriage returns, bytes above 0x7F, blank and malformed lines).
 
 ## Design notes
 
@@ -178,3 +178,7 @@ GitHub Actions runs only the offline tests (no Hadoop on the runners). The live 
 - **What Python does.** It slices lines into batches, writes a raw chunk (Pig, MapReduce), a Base64-framed chunk (Hive) or raw-line documents (MongoDB), starts the engine, and reads its result files. It never parses fields. Base64 and the raw documents are lossless containers for the unparsed line, used because Hive's and MongoDB's readers would otherwise split or re-encode lines.
 - **Latin-1.** 18 official lines contain bytes that are not valid UTF-8, so all engines decode the raw bytes as ISO-8859-1 (one byte, one character) so they group paths identically.
 - **Q2 tie-break:** request count descending, then resource path ascending (code-point order). **Q3 error rate** is computed as a double by the engine and rounded once to six decimals in PostgreSQL.
+
+## AI assistance
+
+An AI coding assistant (Claude, by Anthropic) was used during Phase 2 to help write and refactor code (the Pig and MapReduce pipelines, the final dataset-wide results, the test additions, the demo scripts), to draft documentation and the report, and to review changes. The team ran the code, reproduced the results, checked the numbers against the saved outputs and the independent reference, and is responsible for the submitted work.

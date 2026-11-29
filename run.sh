@@ -12,19 +12,28 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # Windows (WSL) and paths with spaces: work in a copy under the Linux home directory.
+# The copy lives in its own folder (default ~/nasa-etl-run, override with NASA_RUN_DIR), is refreshed
+# automatically whenever this folder's files change, and is never written into unless run.sh created it.
 if [ "${NASA_NO_COPY:-0}" != 1 ]; then
   case "$ROOT" in
     /mnt/*|*" "*)
-      dest="$HOME/nasa-etl"
-      if [ ! -f "$dest/run.sh" ] || [ "${NASA_RECOPY:-0}" = 1 ]; then
+      dest="${NASA_RUN_DIR:-$HOME/nasa-etl-run}"
+      marker="$dest/.nasa-run-copy"
+      stamp=$(cd "$ROOT" && find . -type f -not -path './.venv/*' -not -path './work/*' -not -path './.git/*' -not -name .env -print0 \
+              | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)
+      if [ -e "$dest" ] && [ ! -f "$marker" ] && [ -n "$(ls -A "$dest" 2>/dev/null)" ]; then
+        echo "$dest exists and was not created by run.sh; refusing to overwrite it. Set NASA_RUN_DIR to another folder." >&2
+        exit 1
+      fi
+      if [ ! -f "$marker" ] || [ "$(cat "$marker")" != "$stamp" ]; then
         echo "This folder is on a Windows drive or has a space in its path; Hive and the Linux tools need a plain Linux path."
-        echo "Copying the project to $dest (virtualenv, work files and .env are not copied) ..."
+        echo "Copying the project to $dest (your virtualenv, work files and .env there are kept) ..."
         mkdir -p "$dest"
-        (cd "$ROOT" && tar --exclude=.venv --exclude=work --exclude=.env -cf - .) | (cd "$dest" && tar -xf -)
+        find "$dest" -mindepth 1 -maxdepth 1 ! -name .venv ! -name work ! -name .env ! -name .nasa-run-copy -exec rm -rf {} +
+        (cd "$ROOT" && tar --exclude=.venv --exclude=work --exclude=.env --exclude=.git -cf - .) | (cd "$dest" && tar -xf -)
         find "$dest" \( -name '*.sh' -o -name '*.awk' -o -name '*.hql' -o -name '*.pig' \) -exec sed -i 's/\r$//' {} + 2>/dev/null
         chmod +x "$dest/run.sh" "$dest"/demo/*.sh "$dest"/scripts/*.sh 2>/dev/null
-      else
-        echo "Using the existing copy in $dest (NASA_RECOPY=1 refreshes it from this folder)."
+        printf '%s' "$stamp" > "$marker"
       fi
       exec bash "$dest/run.sh" "$@"
       ;;
@@ -59,7 +68,6 @@ Other
   open FILE               open a file (PDF) with the desktop viewer
   install-alias           add an 'nasa' alias to ~/.bashrc (does NOT change Java for your other work)
   uninstall-alias         remove that alias
-  publish URL [--squash]  push the repository to GitHub without any tool attribution (see scripts/publish.sh)
 TXT
 }
 
@@ -198,7 +206,6 @@ case "${1:-menu}" in
   open) cmd_open "${2:-}" ;;
   install-alias) cmd_install_alias ;;
   uninstall-alias) cmd_uninstall_alias ;;
-  publish) shift; bash "$ROOT/scripts/publish.sh" "$@" ;;
   help|-h|--help) usage ;;
   *) usage; exit 2 ;;
 esac

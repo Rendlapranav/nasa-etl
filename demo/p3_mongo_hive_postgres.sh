@@ -16,8 +16,8 @@ step "Hive on the same input" \
 
 step "The rows in PostgreSQL" \
   "Every result row carries pipeline_name, run_id, batch_id, result_scope and recorded_at. Four pipelines, one schema." \
-  "demo_psql -c \"select pipeline_name, run_id, batch_id, result_scope, resource_path, request_count, distinct_host_count, recorded_at from q2_top_resources where run_id in (select max(run_id) from runs where status='completed' group by pipeline_name) and result_scope='final' and request_count > 0 order by pipeline_name, request_count desc limit 12\"" \
-  "psql ... -c \"select pipeline_name, run_id, batch_id, result_scope, resource_path, request_count, distinct_host_count, recorded_at from q2_top_resources ...\""
+  "demo_psql -c \"select pipeline_name, run_id, batch_id, result_scope, resource_path, request_count, distinct_host_count, recorded_at from (select *, row_number() over (partition by pipeline_name order by request_count desc, resource_path) as rn from q2_top_resources where result_scope='final' and run_id in (select max(run_id) from runs where status='completed' and batch_size_config=$DEMO_BATCH and non_empty_batches=2 group by pipeline_name)) t where rn <= 3 order by pipeline_name, rn\"" \
+  "psql ... -c \"select pipeline_name, run_id, batch_id, result_scope, resource_path, request_count, ... top 3 final rows per pipeline ...\""
 
 step "Run metadata for all four pipelines" \
   "runs holds the pipeline name, run ID, batch size, average batch size, runtime and the final-step seconds." \

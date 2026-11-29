@@ -33,10 +33,6 @@ python -m nasa_etl.report --run-id 12 --batch-id 1
 python -m nasa_etl.compare_runs 12 13
 ```
 
-## Publishing the repository
-
-After recording, push with `bash run.sh publish https://github.com/YOU/REPO.git` (add `--squash` for one clean commit). It asks for your name and e-mail once, removes any tool-attribution trailers (such as `Co-Authored-By`), rewrites every commit's author to you so that GitHub's contributor list shows only the team, checks the result, and pushes the branch and the tags. You must be logged in to GitHub first (`gh auth login`, or a personal access token when git asks for a password).
-
 ## Offline sample check
 
 ```bash
