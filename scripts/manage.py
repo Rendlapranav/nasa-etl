@@ -202,10 +202,14 @@ def configure():
     version = subprocess.run([str(Path(java) / "bin/java"), "-version"], capture_output=True, text=True, check=True)
     if 'version "1.8.' not in version.stderr:
         raise RuntimeError("Hive 3.1.3 requires Java 8. Fix JAVA_HOME in .env.")
+    # archive.apache.org is throttled to ~100 KB/s; the mirror serves identical bytes, and the pinned
+    # digest is verified before anything is extracted, so the mirror is only a faster route.
     hadoop = tool_dir("HADOOP_HOME", "hadoop-3.3.6",
-                      "https://archive.apache.org/dist/hadoop/common/hadoop-3.3.6/hadoop-3.3.6.tar.gz")
+                      ("https://repo.huaweicloud.com/apache/hadoop/common/hadoop-3.3.6/hadoop-3.3.6.tar.gz",
+                       "https://archive.apache.org/dist/hadoop/common/hadoop-3.3.6/hadoop-3.3.6.tar.gz"))
     hive = tool_dir("HIVE_HOME", "apache-hive-3.1.3-bin",
-                    "https://archive.apache.org/dist/hive/hive-3.1.3/apache-hive-3.1.3-bin.tar.gz")
+                    ("https://repo.huaweicloud.com/apache/hive/hive-3.1.3/apache-hive-3.1.3-bin.tar.gz",
+                     "https://archive.apache.org/dist/hive/hive-3.1.3/apache-hive-3.1.3-bin.tar.gz"))
     pig = tool_dir("PIG_HOME", "pig-0.18.0",
                    ("https://dlcdn.apache.org/pig/pig-0.18.0/pig-0.18.0.tar.gz",
                     "https://archive.apache.org/dist/pig/pig-0.18.0/pig-0.18.0.tar.gz"))

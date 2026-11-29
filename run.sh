@@ -1,0 +1,201 @@
+#!/usr/bin/env bash
+# One entry point for the whole project and the demo video.
+#   bash run.sh                 interactive menu
+#   bash run.sh setup           install/configure everything (first time only)
+#   bash run.sh person N        run the segment of person N (1-5), step by step
+#   bash run.sh all             every segment in order (+ all-hands)
+#   bash run.sh shell           a terminal with Java 8, the virtualenv and the services ready
+#   bash run.sh help            all commands
+# It sets up Java 8, the Hadoop config, the virtualenv and the databases itself, so you never
+# have to source or export anything by hand (and your ~/.bashrc is left alone unless you ask).
+set -uo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# Windows (WSL) and paths with spaces: work in a copy under the Linux home directory.
+if [ "${NASA_NO_COPY:-0}" != 1 ]; then
+  case "$ROOT" in
+    /mnt/*|*" "*)
+      dest="$HOME/nasa-etl"
+      if [ ! -f "$dest/run.sh" ] || [ "${NASA_RECOPY:-0}" = 1 ]; then
+        echo "This folder is on a Windows drive or has a space in its path; Hive and the Linux tools need a plain Linux path."
+        echo "Copying the project to $dest (virtualenv, work files and .env are not copied) ..."
+        mkdir -p "$dest"
+        (cd "$ROOT" && tar --exclude=.venv --exclude=work --exclude=.env -cf - .) | (cd "$dest" && tar -xf -)
+        find "$dest" \( -name '*.sh' -o -name '*.awk' -o -name '*.hql' -o -name '*.pig' \) -exec sed -i 's/\r$//' {} + 2>/dev/null
+        chmod +x "$dest/run.sh" "$dest"/demo/*.sh "$dest"/scripts/*.sh 2>/dev/null
+      else
+        echo "Using the existing copy in $dest (NASA_RECOPY=1 refreshes it from this folder)."
+      fi
+      exec bash "$dest/run.sh" "$@"
+      ;;
+  esac
+fi
+cd "$ROOT" || exit 1
+# shellcheck disable=SC1091
+source "$ROOT/demo/lib.sh"
+
+usage() {
+cat <<TXT
+Usage: bash run.sh <command>
+
+First time on a machine
+  setup [--skip-system]   install tools (apt, needs sudo), create the virtualenv, download Hive/Pig/Hadoop and the NASA logs,
+                          build the Java jar, start the databases. Use --skip-system if the tools are already installed.
+  check                   preflight: tools, Java 8, services, data, one-line verdicts
+
+Demo (one command per person; each step waits for Enter so you can talk)
+  person 1..5             1 intro/architecture, 2 design, 3 Pig+MapReduce live, 4 Mongo+Hive+PostgreSQL, 5 results
+  lessons                 all-hands comparison and lessons
+  all                     every segment in order
+  rehearse                all segments without waiting (about 10 minutes): proves the demo works before recording
+  shell                   a prepared terminal for typing commands live (Java 8, venv, services running)
+
+Other
+  test                    offline test suite (seconds)
+  status                  show running services and the newest runs
+  open FILE               open a file (PDF) with the desktop viewer
+  install-alias           add an 'nasa' alias to ~/.bashrc (does NOT change Java for your other work)
+  uninstall-alias         remove that alias
+  publish URL [--squash]  push the repository to GitHub without any tool attribution (see scripts/publish.sh)
+TXT
+}
+
+run_segment() {
+  local f
+  case "$1" in
+    1) f=person1_intro.sh ;; 2) f=person2_design.sh ;; 3) f=person3_pig_mapreduce.sh ;;
+    4) f=person4_mongo_hive_postgres.sh ;; 5) f=person5_results.sh ;; lessons) f=all_hands.sh ;;
+    *) echo "Person must be 1-5."; return 2 ;;
+  esac
+  bash "$ROOT/demo/$f"
+}
+
+cmd_setup() {
+  local skip=""
+  [ "${1:-}" = "--skip-system" ] && skip="--skip-system"
+  [ "$(uname -s)" = Linux ] || { echo "Run this inside Linux/WSL (on Windows: run.cmd)."; return 1; }
+  if [ -z "$skip" ] && ! command -v apt-get >/dev/null 2>&1; then skip="--skip-system"; fi
+  if [ -z "$skip" ] && [ -r /etc/os-release ]; then
+    . /etc/os-release
+    case "${VERSION_CODENAME:-}" in jammy|noble) ;; *) echo "Ubuntu $VERSION_CODENAME is not covered by the apt installer; using --skip-system (install JDK 8, PostgreSQL, MongoDB and Python 3.11+ yourself)."; skip="--skip-system" ;; esac
+  fi
+  # shellcheck disable=SC1091
+  source "$ROOT/scripts/env.sh" 2>/dev/null || true
+  bash "$ROOT/scripts/setup_wsl.sh" $skip || return 1
+  ensure_env || return 1
+  python -m nasa_etl.download_data || return 1
+  echo; echo "${GR}Setup complete.${RS} Next: bash run.sh check"
+}
+
+cmd_check() {
+  local ok=1 line
+  pass() { printf '  %sPASS%s %s\n' "$GR" "$RS" "$1"; }
+  fail() { printf '  %sFAIL%s %s\n' "$RD" "$RS" "$1"; ok=0; }
+  echo "Preflight:"
+  python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3,11,4) else 1)' && pass "Python $(python3 --version 2>&1 | cut -d' ' -f2)" || fail "Python 3.11.4+ needed"
+  if ensure_env 2>/dev/null; then
+    pass "Java: $(java -version 2>&1 | head -1)"
+    [ -n "${HADOOP_HOME:-}" ] && [ -x "$HADOOP_HOME/bin/hadoop" ] && pass "Hadoop: $HADOOP_HOME" || fail "Hadoop not found (bash run.sh setup)"
+    [ -f work/build/nasa-etl-hadoop.jar ] && pass "Java jar built" || fail "jar missing (python scripts/manage.py build)"
+    grep -q '^PIG_HOME=' .env 2>/dev/null && pass "Pig configured" || fail "Pig not configured (bash run.sh setup)"
+    grep -q '^HIVE_HOME=' .env 2>/dev/null && pass "Hive configured" || fail "Hive not configured (bash run.sh setup)"
+    command -v mongod >/dev/null && pass "mongod found" || fail "mongod not found"
+    ls /usr/lib/postgresql/*/bin/initdb >/dev/null 2>&1 && pass "PostgreSQL server binaries" || fail "PostgreSQL not installed"
+    if python scripts/manage.py start >/dev/null 2>&1; then pass "PostgreSQL and MongoDB running"; else fail "services did not start"; fi
+    python -m nasa_etl.download_data --check >/dev/null 2>&1 && pass "NASA logs present, checksums verified" || fail "NASA logs missing (python -m nasa_etl.download_data)"
+    python -m unittest discover >/dev/null 2>&1 && pass "offline tests pass" || fail "offline tests fail (bash run.sh test)"
+  else
+    fail "environment not ready: bash run.sh setup"
+  fi
+  [ "$ok" = 1 ] && echo "${GR}Ready to record.${RS}" || { echo "${RD}Fix the FAIL lines first.${RS}"; return 1; }
+}
+
+cmd_shell() {
+  ensure_env && ensure_services || return 1
+  local rc; rc=$(mktemp)
+  cat > "$rc" <<RC
+[ -f ~/.bashrc ] && . ~/.bashrc
+source "$ROOT/scripts/env.sh" >/dev/null
+source "$ROOT/.venv/bin/activate"
+cd "$ROOT"
+PS1='\[\e[32m\](nasa)\[\e[0m\] \w \$ '
+echo "Ready: Java 8, virtualenv and databases are set up. Type 'exit' to leave."
+RC
+  bash --rcfile "$rc" -i
+  rm -f "$rc"
+}
+
+cmd_status() {
+  ensure_env && ensure_services || return 1
+  demo_psql -c "select run_id, pipeline_name, batch_size_config, non_empty_batches, total_processed_records, runtime_seconds, final_seconds, status from runs order by run_id desc limit 8"
+}
+
+cmd_open() {
+  local f="${1:-}"
+  [ -e "$f" ] || { echo "No such file: $f"; return 1; }
+  if grep -qi microsoft /proc/version 2>/dev/null; then
+    if command -v wslview >/dev/null 2>&1; then wslview "$f"; else explorer.exe "$(wslpath -w "$(readlink -f "$f")")" || true; fi
+  elif command -v xdg-open >/dev/null 2>&1; then xdg-open "$f" >/dev/null 2>&1 &
+  else echo "Open $f with a PDF viewer."; fi
+}
+
+MARK_BEGIN="# >>> nasa-etl alias (added by run.sh) >>>"
+MARK_END="# <<< nasa-etl alias <<<"
+cmd_install_alias() {
+  grep -qF "$MARK_BEGIN" "$HOME/.bashrc" 2>/dev/null && { echo "Alias already installed."; return 0; }
+  printf '\n%s\nalias nasa=%q\n%s\n' "$MARK_BEGIN" "bash $ROOT/run.sh" "$MARK_END" >> "$HOME/.bashrc"
+  echo "Added to ~/.bashrc. Open a new terminal, then type: nasa person 3   (or: nasa shell)"
+  echo "Java 8 is NOT forced on your other terminals: nasa selects it only for its own commands."
+}
+cmd_uninstall_alias() {
+  [ -f "$HOME/.bashrc" ] || return 0
+  sed -i "\|$MARK_BEGIN|,\|$MARK_END|d" "$HOME/.bashrc" && echo "Alias removed."
+}
+
+cmd_rehearse() {
+  ensure_env && ensure_services || return 1
+  export DEMO_AUTO=1
+  for p in 1 2 3 4 5 lessons; do run_segment "$p" < /dev/null || { echo "${RD}Segment $p failed${RS}"; return 1; }; done
+  echo "${GR}Rehearsal finished: every segment ran.${RS}"
+}
+
+menu() {
+  while true; do
+    cat <<TXT
+
+${B}NASA Log ETL - demo menu${RS}
+  1) Person 1  Intro and architecture
+  2) Person 2  Design and equivalence
+  3) Person 3  Live demo: Pig + MapReduce
+  4) Person 4  MongoDB + Hive + PostgreSQL rows
+  5) Person 5  Results and comparison
+  L) All members: comparison and lessons
+  A) All segments in order
+  S) Prepared terminal (shell)    C) Preflight check    T) Tests    Q) Quit
+TXT
+    read -r -p "Choose: " c || return 0
+    case "$c" in
+      [1-5]) run_segment "$c" ;; [Ll]) run_segment lessons ;; [Aa]) for p in 1 2 3 4 5 lessons; do run_segment "$p"; done ;;
+      [Ss]) cmd_shell ;; [Cc]) cmd_check ;; [Tt]) ensure_env && python -m unittest discover ;; [Qq]) return 0 ;;
+    esac
+  done
+}
+
+case "${1:-menu}" in
+  menu) menu ;;
+  setup) shift; cmd_setup "${1:-}" ;;
+  check) cmd_check ;;
+  person) run_segment "${2:-}" ;;
+  lessons) run_segment lessons ;;
+  all) for p in 1 2 3 4 5 lessons; do run_segment "$p"; done ;;
+  rehearse) cmd_rehearse ;;
+  shell) cmd_shell ;;
+  status) cmd_status ;;
+  test) ensure_env && python -m unittest discover -v ;;
+  open) cmd_open "${2:-}" ;;
+  install-alias) cmd_install_alias ;;
+  uninstall-alias) cmd_uninstall_alias ;;
+  publish) shift; bash "$ROOT/scripts/publish.sh" "$@" ;;
+  help|-h|--help) usage ;;
+  *) usage; exit 2 ;;
+esac

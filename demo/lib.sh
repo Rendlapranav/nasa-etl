@@ -1,0 +1,81 @@
+# Shared helpers for the demo scripts. Sourced by run.sh and demo/*.sh; not meant to be run directly.
+# Environment: DEMO_AUTO=1 runs every step without waiting for Enter (rehearsal / testing).
+
+DEMO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$DEMO_ROOT" || exit 1
+
+if [ -t 1 ]; then
+  B=$'\e[1m'; DIM=$'\e[2m'; CY=$'\e[36m'; GR=$'\e[32m'; YE=$'\e[33m'; RD=$'\e[31m'; RS=$'\e[0m'
+else
+  B=; DIM=; CY=; GR=; YE=; RD=; RS=
+fi
+
+# Java 8 + project Hadoop conf + virtualenv + (optional) services. Idempotent; safe in a subshell.
+ensure_env() {
+  # shellcheck disable=SC1091
+  source "$DEMO_ROOT/scripts/env.sh" > /dev/null || { echo "${RD}Java 8 environment failed. Run: bash run.sh setup${RS}" >&2; return 1; }
+  [ -f "$DEMO_ROOT/.venv/bin/activate" ] || { echo "${RD}Not set up yet. Run: bash run.sh setup${RS}" >&2; return 1; }
+  # shellcheck disable=SC1091
+  source "$DEMO_ROOT/.venv/bin/activate"
+}
+
+ensure_services() {
+  python "$DEMO_ROOT/scripts/manage.py" start > /dev/null 2>&1 || {
+    echo "${RD}Could not start PostgreSQL/MongoDB. Run: bash run.sh check${RS}" >&2; return 1; }
+}
+
+banner() { printf '\n%s== %s ==%s\n' "$B$CY" "$1" "$RS"; }
+say()    { printf '%sSAY:%s %s\n' "$YE" "$RS" "$1"; }
+
+wait_enter() {
+  [ "${DEMO_AUTO:-0}" = 1 ] && return 0
+  local ans
+  read -r -p "${DIM}$1  [Enter = run, s = skip, q = quit segment]${RS} " ans || return 1
+  case "$ans" in s|S) return 2 ;; q|Q) exit 0 ;; esac
+}
+
+# step "title" "what to say" "command" ["command text to display instead"]
+step() {
+  local title="$1" talk="$2" cmd="$3" shown="${4:-$3}" rc=0
+  banner "$title"
+  [ -n "$talk" ] && say "$talk"
+  printf '%s$ %s%s\n' "$GR" "$shown" "$RS"
+  wait_enter "" || rc=$?
+  [ "$rc" = 2 ] && { echo "${DIM}(skipped)${RS}"; return 0; }
+  [ "$rc" != 0 ] && return 0
+  eval "$cmd"
+  rc=$?
+  [ "$rc" != 0 ] && echo "${RD}(command exited with status $rc)${RS}"
+  return 0
+}
+
+# Only talk, no command (for explanations or screen sharing a document).
+talk() { banner "$1"; shift; for line in "$@"; do say "$line"; done; [ "${DEMO_AUTO:-0}" = 1 ] || read -r -p "${DIM}[Enter to continue]${RS} " _ || true; }
+
+# Newest completed run of a pipeline (empty if none). Used to compare runs across segments.
+latest_run() {
+  python - "$1" <<'PY'
+import sys
+from nasa_etl import config, db
+conn = db.connect(config.load_config())
+cur = conn.cursor()
+cur.execute("select max(run_id) from runs where pipeline_name=%s and status='completed'", (sys.argv[1],))
+print(cur.fetchone()[0] or "")
+PY
+}
+
+# psql against the project's private PostgreSQL; the password never appears on screen or in argv.
+demo_psql() {
+  local conn
+  conn=$(python - <<'PY'
+from dotenv import dotenv_values
+v = dotenv_values(".env")
+print("PGPASSWORD=%s\nhost=127.0.0.1 port=%s dbname=%s user=%s" % (
+    v["PG_PASSWORD"], v.get("PG_PORT", "55432"), v.get("PG_DATABASE", "etl_phase1_demo"), v.get("PG_USER", "etl_user")))
+PY
+)
+  PGPASSWORD="$(printf '%s' "$conn" | sed -n '1s/^PGPASSWORD=//p')" psql "$(printf '%s' "$conn" | sed -n 2p)" "$@"
+}
+
+DEMO_INPUT="data/raw/NASA_access_log_Jul95"
+DEMO_BATCH=10000
