@@ -37,3 +37,8 @@ After Pig and MapReduce were added: 31/31 tests (Pig and MapReduce live tests in
 | F23 | Results data | Two archived Phase 1 result files held teammates' home paths | Medium | Replaced with `~` | Mitigated |
 | F24 | Experiments | MapReduce, Pig and Hive survived one 3.46M-record batch at a 768 MB heap, so no heap change was needed | Info | - | Closed |
 | F25 | Report | Team names and Git URL are unknown to the tooling | Medium | `docs/report_meta.tex` holds both; rebuild the PDF after editing | Fixed (names and GitHub URL on the report cover) |
+| F26 | MapReduce | Hadoop's job-completion poll (5 s) made every job wait up to 5 s; a 1,000-line job took 6.7 s | Medium | `poll_ms: 100`; the same job takes about 2 s | Fixed (E4) |
+| F27 | MapReduce | One mapper at a time in local mode although 12 cores are free | Medium | Up to 4 parallel mappers (`map_tasks`, `split_mb`, `sort_mb`); answers unchanged | Fixed (E4) |
+| F28 | MapReduce | Distinct hosts held in reducer hash sets (memory grows with hosts) | Low | Host in the map-output key (secondary sort), grouping comparator, partitioner; hosts counted by watching the host change | Fixed |
+| F29 | MapReduce | No combiner | Low | Combiner over (count, bytes, errors) triples; cuts shuffled records 6.0M to 1.6M per 1M lines; no runtime change, answers unchanged (on/off test) | Fixed |
+| F30 | Experiments | E4 was run on battery power: the baseline took 96 s instead of 62 s | Medium | Only the baseline-to-optimised ratio is reported; E2 and E3 are not re-measured and not mixed with E4 | Disclosed |

@@ -4,7 +4,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 printf "\n%sAll members on camera: %s%s\n" "$B$CY" "$(all_names)" "$RS"
 
 talk "Comparison of the four pipelines" \
-  "MapReduce: fastest here (62 s) and exact, but the most code (263 lines of Java) and no query language." \
+  "MapReduce: fastest here (62 s as first built, about half after the combiner, parallel mappers and faster job polling in E4) and exact, but the most code (353 lines of Java) and no query language." \
   "MongoDB: second (121 s), compact aggregation pipelines, no cluster needed, good for ad-hoc analysis; regex parsing is not its strength." \
   "Pig: 178 s; short script, but traps: COUNT skips nulls, integer division truncates, regex escaping, no safe date parser." \
   "Hive: slowest here (384 s, about 22 s fixed cost per batch) but SQL-like and readable; needed Base64 framing and a Derby lock."

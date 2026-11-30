@@ -6,7 +6,7 @@ All Phase 2 numbers come from one machine (Intel Core i5-13420H, 12 logical CPUs
 
 | Check | Result |
 | --- | --- |
-| Offline and live test suite (all flags, Pig and MapReduce live tests included) | 56 tests (including the menu application and web UI tests added after the experiments), all passing with every live flag and no skips ([log](../results/phase2_final/unittest_live.log)); offline (no services) 48 pass and 8 live-only tests are skipped. The experiments themselves ran with the earlier 33-test suite ([log](../results/phase2_experiments/unittest_final.log)) |
+| Offline and live test suite (all flags, Pig and MapReduce live tests included) | 58 tests (including the menu application, the web UI and the MapReduce combiner and parallel-mapper tests), all passing with every live flag and no skips ([log](../results/phase2_mr_opt/unittest_live.log)); offline (no services) 48 pass and 10 live-only tests are skipped. The experiments themselves ran with the earlier 33-test suite ([log](../results/phase2_experiments/unittest_final.log)) |
 | `validate --sample`: sample (5 records, batches 2/2/1), edge fixture (54 records, 16 malformed) at batch size 1000 and 10, a calendar scenario (29 Feb in 1500, 1600, 1900, 2000: the century rule), empty input | All four engines match each other and the independent reference for every batch and final row ([log](../results/phase2_stageD/validate_sample_final.log)) |
 | `validate --nasa --batch-size 1000000` (E1), runs 77-80 | All four engines match the reference and each other on every per-batch row (4 batches) and every final row (288 + 20 + 1,369) over 3,461,613 records ([log](../results/phase2_e1/validate_full_1M.log)) |
 | Final rows vs archived whole-period CSVs (`scripts/check_whole_period.py`) | Q1, Q2, Q3 equal for all four engines |
@@ -25,6 +25,30 @@ Full dataset, batch size 1,000,000 (4 batches), three repeats per engine with th
 | MongoDB | 120.7 | 117.7 | 131.4 | 24.1 | 94.7 |
 | Pig | 178.3 | 176.9 | 185.3 | 48.2 | 131.2 |
 | Hive | 383.7 | 379.4 | 390.3 | 32.4 | 350.9 |
+
+## MapReduce optimisations (E4)
+
+Measured after E1 to E3, with the Phase 2 jar and Hadoop defaults as the baseline (`config/baseline_mr.yaml`) and the optimised jar and settings (`config/default.yaml`), alternately, by `scripts/mr_opt_bench.py` ([timings](../results/phase2_mr_opt/timings.md), [raw](../results/phase2_mr_opt/timings.json)). The changes: a 100 ms job-completion poll (Hadoop default 5 s), up to four parallel mappers, a map-side combiner and a host-in-key secondary sort that removes the in-memory host sets. Only the polling and the parallel mappers changed the runtime; the combiner cut shuffled records from 6.0M to 1.6M for 1M lines but not the time (16.7 s with and without it, one mapper).
+
+| Batch size | Batches | Baseline (s) | Optimised (s) | Change |
+| ---: | ---: | ---: | ---: | ---: |
+| 250,000 | 14 | 121.7 | 89.9 | -26% |
+| 500,000 | 7 | 116.6 | 63.8 | -45% |
+| 1,000,000 | 4 | 96.2 (median of 3) | 51.2 (median of 3) | -47% |
+| 3,461,613 | 1 | 43.8 | 20.9 | -52% |
+
+**Read this table as a ratio only.** The laptop was on battery power during E4 and the baseline took 96 s here against 62 s in E2, so these times must not be compared with E2 or E3. Pig and Hive were not tuned, and the optimised MapReduce was not re-run against the other three engines, so the four-engine tables above still describe the engines as first built.
+
+Correctness of the optimised MapReduce (all on the final merged code):
+
+| Check | Result |
+| --- | --- |
+| Combiner on versus off, and 1 versus 4 mappers on about 50 KB splits, synthetic input with 20 tied top-20 paths (`tests/test_mapreduce_opt.py`) | identical rows, equal to the independent reference |
+| `compare_runs`, baseline against optimised, at 250k, 500k, 1M and one 3.46M batch | PASS for every size |
+| Output files of the old and new jar on 200k and 1M real lines, with the combiner on and off | byte-identical (same sorted md5) |
+| `validate --nasa --batch-size 1000000`, MapReduce only ([log](../results/phase2_mr_opt/validate_full_1M_mapreduce.log)) | every per-batch and final row equals the reference |
+| `validate --nasa --batch-size 1000000`, all four engines ([log](../results/phase2_mr_opt/validate_full_1M_all_engines.log)) | ALL CHECKS PASSED (21 min on battery power) |
+| `validate --sample`, all four engines | ALL CHECKS PASSED |
 
 ## Effect of the batch size (E3)
 

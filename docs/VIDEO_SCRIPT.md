@@ -146,11 +146,11 @@ SAY: "My engine is Hadoop MapReduce, written in Java. The Mapper parses each lin
 
 DO: type `1`, Enter, then `2` (Hadoop MapReduce). Same answers: `2`, `10000`, Enter, Enter, Enter. At the report question, type `n`, Enter.
 
-SAY (while it runs, about 20 seconds): "Same input, same settings, different engine. The user can switch the backend without changing anything else. Each batch becomes one MapReduce job, and at the end a second job computes the dataset-wide answer."
+SAY (while it runs, about 7 seconds): "Same input, same settings, different engine. The user can switch the backend without changing anything else. Each batch becomes one MapReduce job, and at the end a second job computes the dataset-wide answer."
 
 POINT: the `Run N finished` box.
 
-SAY: "About 20 seconds. On this small run MongoDB will turn out faster, but on the full dataset MapReduce is the fastest of the four, as we will see later."
+SAY: "About 7 seconds. On this small run MongoDB (3 seconds) will turn out faster, but on the full dataset MapReduce is the fastest of the four, as we will see later."
 
 DO: Enter to return to the main menu.
 
@@ -311,7 +311,7 @@ SAY: "Pig took 178 seconds on the full dataset. The script is short, but it has 
 
 **Member 2 (MapReduce)**
 
-SAY: "MapReduce was the fastest at 62 seconds and exact, but needed the most code, 263 lines of Java, and has no query language. My project lesson: per-batch answers cannot be merged, so each engine must compute the final dataset-wide answer itself."
+SAY: "MapReduce was the fastest at 62 seconds and exact, but needed the most code, 353 lines of Java, and has no query language. My project lesson: per-batch answers cannot be merged, so each engine must compute the final dataset-wide answer itself."
 
 **Member 3 (MongoDB)**
 

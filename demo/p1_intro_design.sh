@@ -44,7 +44,7 @@ step "Equivalence strategy: an independent reference" \
   "sed -n '1,35p' nasa_etl/verification/reference.py"
 
 step "Offline test suite" \
-  "33 tests, including live tests for all four engines when the services run." \
+  "58 tests, including live tests for all four engines when the services run." \
   "python -m unittest discover 2>&1 | tail -4"
 
 step "OPTIONAL: full sample validation on all four engines (about 6 minutes)" \

@@ -116,7 +116,7 @@ Write down how long each of these takes on your machine; the video time depends 
 | Step | Expected |
 | --- | --- |
 | Pig, 2 batches of 10,000 | 27 s (measured) |
-| MapReduce, same settings | 20 s (measured) |
+| MapReduce, same settings | 7 s (measured, after the E4 optimisations; it was 20 s before) |
 | MongoDB, same settings | 3 s (measured) |
 | Hive, same settings | 84 s (measured) |
 

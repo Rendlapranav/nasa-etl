@@ -48,7 +48,7 @@ Fast fallback that shows every required item in 4 minutes: `bash run.sh live P2`
 >
 > *(validity)* "A line is malformed if it doesn't match, has a control character or an impossible date. It's counted and reported, never silently dropped. A missing byte count becomes zero."
 >
-> *(reference)* "To prove correctness, an independent Python reference parses the same logs, and every stored row has to equal it. 33 tests, including live ones for all four engines."
+> *(reference)* "To prove correctness, an independent Python reference parses the same logs, and every stored row has to equal it. 58 tests, including live ones for all four engines."
 >
 > *(handover)* "That's the design. ___ will now run the tool live."
 
