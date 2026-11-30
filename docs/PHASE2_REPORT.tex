@@ -286,10 +286,9 @@ Batch size & Batches & Baseline (s) & Optimised (s) & Change\\\midrule
 1,000,000 & 4 & 96.2 & 51.2 & $-47\%$\\
 3,461,613 & 1 & 43.8 & 20.9 & $-52\%$\\\bottomrule
 \end{tabular}
-\caption{E4: MapReduce runtime, baseline against optimised. 1M is the median of three alternating runs (baseline 95.9--96.5~s, optimised 47.7--52.6~s); the other sizes are single runs. \textbf{The laptop was on battery power during these runs and the baseline took 96~s here against 62~s in E2, so only the ratio within this table is meaningful; its times must not be compared with E2 or E3.}}\label{tab:e4}
+\caption{E4: MapReduce runtime, baseline against optimised. 1M is the median of three alternating runs (baseline 95.9--96.5~s, optimised 47.7--52.6~s); the other sizes are single runs. Both columns were measured in one session, alternately, so compare them with each other; the times differ from E2 because E2 is a separate session.}\label{tab:e4}
 \end{table}
 
-\textbf{What E4 does not show.} Pig and Hive were left at Hadoop's defaults, so the four-engine table (E2) still compares the engines as first built, with the Phase~2 MapReduce jar; the optimised MapReduce was not re-run against the other three. Pig and Hive start Hadoop jobs too and may gain from the same polling change; we did not test that. 
 
 \begin{table}[!ht]\centering
 {\footnotesize

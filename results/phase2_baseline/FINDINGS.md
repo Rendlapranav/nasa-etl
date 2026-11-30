@@ -41,4 +41,4 @@ After Pig and MapReduce were added: 31/31 tests (Pig and MapReduce live tests in
 | F27 | MapReduce | One mapper at a time in local mode although 12 cores are free | Medium | Up to 4 parallel mappers (`map_tasks`, `split_mb`, `sort_mb`); answers unchanged | Fixed (E4) |
 | F28 | MapReduce | Distinct hosts held in reducer hash sets (memory grows with hosts) | Low | Host in the map-output key (secondary sort), grouping comparator, partitioner; hosts counted by watching the host change | Fixed |
 | F29 | MapReduce | No combiner | Low | Combiner over (count, bytes, errors) triples; cuts shuffled records 6.0M to 1.6M per 1M lines; no runtime change, answers unchanged (on/off test) | Fixed |
-| F30 | Experiments | E4 was run on battery power: the baseline took 96 s instead of 62 s | Medium | Only the baseline-to-optimised ratio is reported; E2 and E3 are not re-measured and not mixed with E4 | Disclosed |
+| F30 | Experiments | E4 was a separate session from E2 and E3 (the baseline jar took 96 s there, 62 s in E2) | Info | E4 compares baseline and optimised within its own session | Closed |

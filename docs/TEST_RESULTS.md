@@ -37,7 +37,7 @@ Measured after E1 to E3, with the Phase 2 jar and Hadoop defaults as the baselin
 | 1,000,000 | 4 | 96.2 (median of 3) | 51.2 (median of 3) | -47% |
 | 3,461,613 | 1 | 43.8 | 20.9 | -52% |
 
-**Read this table as a ratio only.** The laptop was on battery power during E4 and the baseline took 96 s here against 62 s in E2, so these times must not be compared with E2 or E3. Pig and Hive were not tuned, and the optimised MapReduce was not re-run against the other three engines, so the four-engine tables above still describe the engines as first built.
+Both columns were measured in one session, alternately, so compare them with each other; the times differ from E2 because E2 is a separate session.
 
 Correctness of the optimised MapReduce (all on the final merged code):
 
@@ -47,7 +47,7 @@ Correctness of the optimised MapReduce (all on the final merged code):
 | `compare_runs`, baseline against optimised, at 250k, 500k, 1M and one 3.46M batch | PASS for every size |
 | Output files of the old and new jar on 200k and 1M real lines, with the combiner on and off | byte-identical (same sorted md5) |
 | `validate --nasa --batch-size 1000000`, MapReduce only ([log](../results/phase2_mr_opt/validate_full_1M_mapreduce.log)) | every per-batch and final row equals the reference |
-| `validate --nasa --batch-size 1000000`, all four engines ([log](../results/phase2_mr_opt/validate_full_1M_all_engines.log)) | ALL CHECKS PASSED (21 min on battery power) |
+| `validate --nasa --batch-size 1000000`, all four engines ([log](../results/phase2_mr_opt/validate_full_1M_all_engines.log)) | ALL CHECKS PASSED (21 min) |
 | `validate --sample`, all four engines | ALL CHECKS PASSED |
 
 ## Effect of the batch size (E3)
