@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # ALL MEMBERS - Comparison and lessons learned (about 1-2 minutes, every member says one point)
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+printf "\n%sAll members on camera: %s%s\n" "$B$CY" "$(all_names)" "$RS"
 
 talk "Comparison of the four pipelines" \
   "MapReduce: fastest here (62 s) and exact, but the most code (263 lines of Java) and no query language." \

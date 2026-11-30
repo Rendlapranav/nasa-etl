@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # P1 - Introduction, architecture, design and equivalence strategy (about 5 minutes)
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"; ensure_env && ensure_services || exit 1
+name_card P1 "Introduction, architecture and design"
 
 talk "Introduce yourselves" \
   "Each member says their name on camera." \

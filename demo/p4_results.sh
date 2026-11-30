@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # P4 - Full-dataset results and runtime comparison (about 3 minutes)
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"; ensure_env || exit 1
+name_card P4 "Full-dataset results and runtimes"
 
 step "Correctness on the full dataset" \
   "All four engines match the independent reference on all 3,461,613 records, 48 of them malformed, for every per-batch row and every final row." \

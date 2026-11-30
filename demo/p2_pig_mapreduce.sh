@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # P2 - Live demo: choose Pig from the menu, then MapReduce, then compare (about 4 minutes)
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"; ensure_env && ensure_services || exit 1
+name_card P2 "Live demo: pipeline menu, Pig and MapReduce"
 # Live: no -p, so the menu appears. Rehearsal (DEMO_AUTO=1) has no keyboard, so it names the pipeline.
 DEMO_PIGFLAG=""; [ "${DEMO_AUTO:-0}" = 1 ] && DEMO_PIGFLAG="-p pig"
 

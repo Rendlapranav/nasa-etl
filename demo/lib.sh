@@ -103,3 +103,26 @@ PY
 
 DEMO_INPUT="data/raw/NASA_access_log_Jul95"
 DEMO_BATCH=10000
+
+# Name card: shows the presenter of a part in large text, so the name is visible in the recording.
+# Names come from demo/team.conf (PART=Full Name).
+team_name() { sed -n "s/^$1=//p" "$DEMO_ROOT/demo/team.conf" 2>/dev/null | head -1; }
+name_card() {
+  local part="$1" title="$2" who
+  who=$(team_name "$part"); who="${who:-$part}"
+  printf '\n%s############################################################%s\n' "$B$CY" "$RS"
+  printf '%s#  NASA Log ETL  |  Part %s: %s%s\n' "$B$CY" "$part" "$title" "$RS"
+  printf '%s#  Presenter: %s%s\n' "$B$CY" "$who" "$RS"
+  printf '%s############################################################%s\n' "$B$CY" "$RS"
+}
+all_names() { sed -n 's/^P[0-9]=//p' "$DEMO_ROOT/demo/team.conf" 2>/dev/null | paste -sd, - | sed 's/,/, /g'; }
+
+# Id of the newest completed run of any pipeline (used after a menu choice, when the pipeline is not known).
+newest_run() {
+  python - <<'PY'
+from nasa_etl import config, db
+cur = db.connect(config.load_config()).cursor()
+cur.execute("select max(run_id) from runs where status='completed'")
+print(cur.fetchone()[0] or "")
+PY
+}

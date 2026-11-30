@@ -58,6 +58,8 @@ Demo: four parts, P1 to P4 (each step waits for Enter so you can talk; every par
   p3                      P3  PostgreSQL schema, MongoDB, Hive, rows in PostgreSQL, four-way compare, reporter
   p4                      P4  full-dataset results, runtime tables, the PDF report
   lessons                 all members: comparison and lessons learned
+  live [P1..P4]           the required live flow in one go: menu, run, PostgreSQL rows, report (name card shows the presenter)
+  video                   recording checklist: camera, names, order, what the statement requires
   all                     P1..P4 and lessons in order
   rehearse                all parts without waiting (about 15 minutes): proves the demo works before recording
   shell                   a prepared terminal for typing commands live (Java 8, venv, services running)
@@ -75,7 +77,7 @@ run_segment() {
   local f
   case "${1,,}" in
     1|p1) f=p1_intro_design.sh ;; 2|p2) f=p2_pig_mapreduce.sh ;; 3|p3) f=p3_mongo_hive_postgres.sh ;;
-    4|p4) f=p4_results.sh ;; lessons) f=all_hands.sh ;;
+    4|p4) f=p4_results.sh ;; lessons) f=all_hands.sh ;; live) f=live_core.sh ;;
     *) echo "Choose p1, p2, p3, p4 or lessons."; return 2 ;;
   esac
   bash "$ROOT/demo/$f"
@@ -163,10 +165,25 @@ cmd_uninstall_alias() {
   sed -i "\|$MARK_BEGIN|,\|$MARK_END|d" "$HOME/.bashrc" && echo "Alias removed."
 }
 
+cmd_video() {
+  cat <<TXT
+${B}Recording checklist (project statement, video section)${RS}
+  [ ] Everyone's webcam is ON for the whole recording, and every member's name is visible (Meet/Zoom display name, plus the
+      name card each part prints; set the four names in demo/team.conf first)
+  [ ] Every member speaks (four parts, then the all-hands lessons segment)
+  [ ] LIVE demo of the tool, not slides: pipeline menu, at least one run, results, rows in PostgreSQL, reporter output
+      with runtime and batch statistics   (bash run.sh live  shows exactly these in about 4 minutes)
+  [ ] Terminal font large; no .env or password on screen; close other windows and notifications
+  [ ] Order: p1 -> p2 -> p3 -> p4 -> lessons.  Each presenter runs:  bash run.sh pN
+  [ ] Rehearse once without recording:  bash run.sh rehearse   (about 15 minutes), then check:  bash run.sh check
+  Script with natural wording for every part: docs/VIDEO_SCRIPT.md
+TXT
+}
+
 cmd_rehearse() {
   ensure_env && ensure_services || return 1
   export DEMO_AUTO=1
-  for p in p1 p2 p3 p4 lessons; do run_segment "$p" < /dev/null || { echo "${RD}Part $p failed${RS}"; return 1; }; done
+  for p in p1 p2 p3 p4 live lessons; do run_segment "$p" < /dev/null || { echo "${RD}Part $p failed${RS}"; return 1; }; done
   echo "${GR}Rehearsal finished: every part ran.${RS}"
 }
 
@@ -198,6 +215,8 @@ case "${1:-menu}" in
   p1|p2|p3|p4|P1|P2|P3|P4) run_segment "$1" ;;
   person) run_segment "${2:-}" ;;
   lessons) run_segment lessons ;;
+  live) bash "$ROOT/demo/live_core.sh" "${2:-P2}" ;;
+  video) cmd_video ;;
   all) for p in p1 p2 p3 p4 lessons; do run_segment "$p"; done ;;
   rehearse) cmd_rehearse ;;
   shell) cmd_shell ;;

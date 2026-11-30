@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # P3 - MongoDB, Hive and the PostgreSQL rows (about 5 minutes)
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"; ensure_env && ensure_services || exit 1
+name_card P3 "MongoDB, Hive and PostgreSQL"
 
 step "PostgreSQL schema (where all four pipelines write)" \
   "Every result row carries pipeline_name, run_id, batch_id, recorded_at and result_scope: batch for a per-batch answer, final for the dataset-wide answer computed by the engine. sql/schema.sql is the schema and nasa_etl/db.py the load code." \
