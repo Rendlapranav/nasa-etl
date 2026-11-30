@@ -19,8 +19,8 @@ import org.apache.hadoop.util.ToolRunner;
 
 /**
  * Dataset-wide (final) Q1-Q3: reads the valid records every batch job kept, emits the same
- * tagged keys and reuses NasaBatchJob.AggregateReducer, so batch and final answers share one
- * aggregation implementation.
+ * composite keys and reuses NasaBatchJob's combiner, comparators, partitioner and reducer, so batch and
+ * final answers share one aggregation implementation.
  */
 public class NasaFinalJob extends Configured implements Tool {
     static final String SEP = NasaBatchJob.SEP;
@@ -34,16 +34,11 @@ public class NasaFinalJob extends Configured implements Tool {
             // host, log_date, hour, path, status, bytes (the path never contains SEP: such lines are malformed)
             String[] f = text.toString().split(SEP, -1);
             int status = Integer.parseInt(f[4]);
-            boolean error = status >= 400 && status <= 599;
-            key.set("1" + SEP + f[1] + SEP + f[4]);
-            value.set(f[5]);
-            ctx.write(key, value);
-            key.set("2" + SEP + f[3]);
-            value.set(f[0] + SEP + f[5]);
-            ctx.write(key, value);
-            key.set("3" + SEP + f[1] + SEP + f[2]);
-            value.set(f[0] + SEP + (error ? "1" : "0"));
-            ctx.write(key, value);
+            long bytes = Long.parseLong(f[5]);
+            NasaBatchJob.emit(ctx, key, value, "1" + SEP + f[1] + SEP + f[4] + SEP, 1, bytes, 0);
+            NasaBatchJob.emit(ctx, key, value, "2" + SEP + f[3] + SEP + f[0], 1, bytes, 0);
+            NasaBatchJob.emit(ctx, key, value, "3" + SEP + f[1] + SEP + f[2] + SEP + f[0], 1, 0,
+                status >= 400 && status <= 599 ? 1 : 0);
         }
     }
 
@@ -56,8 +51,7 @@ public class NasaFinalJob extends Configured implements Tool {
         Job job = Job.getInstance(conf, "nasa-final");
         job.setJarByClass(NasaFinalJob.class);
         job.setMapperClass(KeptMapper.class);
-        job.setReducerClass(NasaBatchJob.AggregateReducer.class);
-        job.setNumReduceTasks(1);
+        NasaBatchJob.configureAggregation(job, conf);
         job.setMapOutputKeyClass(Text.class);
         job.setMapOutputValueClass(Text.class);
         job.setOutputKeyClass(NullWritable.class);

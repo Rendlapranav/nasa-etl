@@ -41,6 +41,11 @@ mapreduce:                # Java MapReduce, LocalJobRunner on file:///
   jar: work/build/nasa-etl-hadoop.jar
   heap_mb: 768
   timeout_seconds: 1800
+  combiner: true          # map-side partial aggregation; never changes the answer
+  poll_ms: 100            # job-completion polling (Hadoop default 5000 ms waits up to 5 s per job)
+  map_tasks: 4            # parallel mappers in local mode (1 = single split)
+  split_mb: 32            # split size when map_tasks > 1
+  sort_mb: 32             # map sort buffer per mapper
 
 hadoop_conf_dir: ./work/hadoop-conf   # project-owned conf (no hadoop-env.sh); see scripts/env.sh
 

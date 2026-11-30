@@ -172,12 +172,13 @@ def write_hadoop_conf(hadoop):
         shutil.copyfile(log4j, conf / "log4j.properties")
 
 
-def build_java(hadoop, pig, java):
+def build_java(hadoop, pig, java, source_dir=None, jar_path=None):
     """Compile java/ into work/build/nasa-etl-hadoop.jar (Java 8 bytecode). Runs at setup,
-    never inside a timed run."""
-    sources = sorted((ROOT / "java").rglob("*.java"))
-    build = WORK / "build"
-    classes = build / "classes"
+    never inside a timed run. source_dir and jar_path let `baseline-jar` build the Phase 2 jar elsewhere."""
+    sources = sorted((Path(source_dir) if source_dir else ROOT / "java").rglob("*.java"))
+    jar_path = Path(jar_path) if jar_path else WORK / "build" / "nasa-etl-hadoop.jar"
+    build = jar_path.parent / (jar_path.stem + "-classes")
+    classes = build
     shutil.rmtree(classes, ignore_errors=True)
     classes.mkdir(parents=True)
     env = {**os.environ, "JAVA_HOME": str(java), "HADOOP_CONF_DIR": str(WORK / "hadoop-conf")}
@@ -186,8 +187,8 @@ def build_java(hadoop, pig, java):
     pig_jar = Path(pig) / "pig-0.18.0-core-h3.jar"
     run([Path(java) / "bin/javac", "-source", "8", "-target", "8", "-nowarn", "-d", classes,
          "-cp", f"{cp}:{pig_jar}", *sources])
-    run([Path(java) / "bin/jar", "cf", build / "nasa-etl-hadoop.jar", "-C", classes, "."])
-    print(f"Built {build / 'nasa-etl-hadoop.jar'}")
+    run([Path(java) / "bin/jar", "cf", jar_path, "-C", classes, "."])
+    print(f"Built {jar_path}")
 
 
 def configure():
@@ -392,10 +393,23 @@ def build():
     build_java(os.environ["HADOOP_HOME"], os.environ["PIG_HOME"], os.environ["JAVA_HOME"])
 
 
+def baseline_jar(tag="phase2-final"):
+    """Build the Phase 2 MapReduce jar (before the E4 optimisations) from git tag `tag` into
+    work/baseline-jar/, the baseline of scripts/mr_opt_bench.py."""
+    import tempfile
+    out = WORK / "baseline-jar"
+    out.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        archive = subprocess.run(["git", "archive", tag, "java"], cwd=ROOT, capture_output=True, check=True).stdout
+        subprocess.run(["tar", "-x", "-C", tmp], input=archive, check=True)
+        build_java(os.environ["HADOOP_HOME"], os.environ["PIG_HOME"], os.environ["JAVA_HOME"],
+                   Path(tmp) / "java", out / "nasa-etl-hadoop-baseline.jar")
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("action", choices=("configure", "build", "start", "check", "stop", "cleanup"))
+    ap.add_argument("action", choices=("configure", "build", "baseline-jar", "start", "check", "stop", "cleanup"))
     try:
-        globals()[ap.parse_args().action]()
+        globals()[ap.parse_args().action.replace("-", "_")]()
     except Exception as exc:
         raise SystemExit(str(exc)) from exc
