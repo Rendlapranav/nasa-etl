@@ -5,7 +5,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"; ensure_env && ensure_services ||
 DEMO_PIGFLAG=""; [ "${DEMO_AUTO:-0}" = 1 ] && DEMO_PIGFLAG="-p pig"
 
 step "Select a pipeline from the menu and run it" \
-  "No -p flag, so the menu appears. Choose 1 for Pig. The tool reads two batches of 10,000 July records, Pig parses and aggregates each batch, then the final dataset-wide step runs." \
+  "No -p flag, so the menu appears. Choose 1 for Pig, check the summary, press Enter at 'Start now?'. The tool reads two batches of 10,000 July records, Pig parses and aggregates each batch, then the final dataset-wide step runs." \
   "python -m nasa_etl $DEMO_PIGFLAG -i $DEMO_INPUT -b $DEMO_BATCH --max-batches 2" \
   "python -m nasa_etl -i $DEMO_INPUT -b $DEMO_BATCH --max-batches 2"
 

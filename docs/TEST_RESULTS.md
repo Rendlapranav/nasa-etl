@@ -6,7 +6,7 @@ All Phase 2 numbers come from one machine (Intel Core i5-13420H, 12 logical CPUs
 
 | Check | Result |
 | --- | --- |
-| Offline and live test suite (all flags, Pig and MapReduce live tests included) | 33 tests, all passing with every live flag and no skips ([log](../results/phase2_experiments/unittest_final.log)); offline (no services) 27 pass and 6 live-only tests are skipped |
+| Offline and live test suite (all flags, Pig and MapReduce live tests included) | 56 tests (including the menu application and web UI tests added after the experiments), all passing with every live flag and no skips ([log](../results/phase2_final/unittest_live.log)); offline (no services) 48 pass and 8 live-only tests are skipped. The experiments themselves ran with the earlier 33-test suite ([log](../results/phase2_experiments/unittest_final.log)) |
 | `validate --sample`: sample (5 records, batches 2/2/1), edge fixture (54 records, 16 malformed) at batch size 1000 and 10, a calendar scenario (29 Feb in 1500, 1600, 1900, 2000: the century rule), empty input | All four engines match each other and the independent reference for every batch and final row ([log](../results/phase2_stageD/validate_sample_final.log)) |
 | `validate --nasa --batch-size 1000000` (E1), runs 77-80 | All four engines match the reference and each other on every per-batch row (4 batches) and every final row (288 + 20 + 1,369) over 3,461,613 records ([log](../results/phase2_e1/validate_full_1M.log)) |
 | Final rows vs archived whole-period CSVs (`scripts/check_whole_period.py`) | Q1, Q2, Q3 equal for all four engines |
@@ -46,7 +46,7 @@ With a single batch the final step is skipped (the batch result already covers e
 - Setup, downloads and jar building are outside the timed window.
 - All engines are in local single-machine mode. This says nothing about cluster performance, where MapReduce, Pig and Hive scale out and MongoDB would need sharding.
 - E3 has one repeat per cell and E1 timings (run IDs 77-80: Mongo 113.5 s, Hive 366.4 s, Pig 165.1 s, MapReduce 61.5 s) are one more sample of E2's setting.
-- GitHub Actions runs the offline tests on every push and a MongoDB + PostgreSQL job nightly or on demand (no Hadoop on the runners). The live tests use real Hive, Pig, MapReduce, MongoDB and PostgreSQL.
+- The GitHub Actions workflow (`.github/workflows/tests.yml`) runs the offline tests on every push (no Hadoop on the runners) and, nightly or on manual start, an integration job with MongoDB and PostgreSQL service containers. The Hive, Pig and MapReduce live tests are not part of CI; they were run locally with real Hive, Pig, MapReduce, MongoDB and PostgreSQL.
 - Data facts that shaped the design: July has no final newline; 18 lines contain bytes that are not valid UTF-8 (8 of them are valid records, all status 404); 7 lines contain SOH, all malformed anyway. Hence every engine decodes raw bytes as Latin-1 and Hadoop splits only at LF.
 
 ## Environment and setup notes

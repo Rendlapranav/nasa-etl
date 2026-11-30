@@ -76,8 +76,10 @@ def check_java8(env):
 def run_logged(cmd, log_path, timeout, env, cwd, label):
     """Run an engine command, write its combined output to log_path and raise with the
     log tail on failure. Returns the combined output."""
+    # stdin=DEVNULL: an engine (beeline, Pig, Hadoop) must never read or reconfigure the user's terminal,
+    # otherwise keys typed during a run are swallowed and the application's prompts break afterwards.
     proc = subprocess.run([str(c) for c in cmd], env=env, capture_output=True, text=True,
-                          errors="replace", timeout=timeout, cwd=cwd)
+                          errors="replace", timeout=timeout, cwd=cwd, stdin=subprocess.DEVNULL)
     output = proc.stdout + "\n" + proc.stderr
     Path(log_path).write_text(output, encoding="utf-8")
     if proc.returncode != 0:

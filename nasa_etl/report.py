@@ -61,7 +61,7 @@ QUERIES = [
 ]
 
 
-def print_report(conn, run_id, batch_id=None, latest=False, max_rows=20):
+def print_report(conn, run_id, batch_id=None, latest=False, max_rows=20, include_batches=True):
     h, rows = _q(conn, "SELECT pipeline_name, query_name, runtime_seconds, batch_size_config, "
                        "avg_batch_size, non_empty_batches, total_processed_records, "
                        "malformed_count, status FROM runs WHERE run_id=%s", (run_id,))
@@ -98,7 +98,7 @@ def print_report(conn, run_id, batch_id=None, latest=False, max_rows=20):
                                 f"ORDER BY {order}", (run_id,))
             table(f"[FINAL, batches 1-{all_batches}] {title}", ch, data, max_rows)
 
-    for b in brows:
+    for b in (brows if include_batches else ()):
         bid = b[3]
         for title, tbl, cols, order in QUERIES:
             ch, data = _q(conn, f"SELECT {cols} FROM {tbl} WHERE run_id=%s AND batch_id=%s "
