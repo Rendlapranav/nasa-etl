@@ -70,7 +70,7 @@ SAY: "I am [your name]. I will present Apache Hive, and prove that the four engi
 
 ### 1a. Architecture (1 minute)
 
-DO: type `8`, Enter (More), then `1`, Enter (Presentation part P1). The script pauses at each step. Enter runs the step, `s` skips it. The first screen is "Introduce yourselves": press Enter. Then Enter for steps 1, 2 and 3. Then type `q` to leave the segment, and `q` to leave the More menu.
+DO: in a second terminal, run `bash run.sh p1` (Presentation part P1). The script pauses at each step. Enter runs the step, `s` skips it. The first screen is "Introduce yourselves": press Enter. Then Enter for steps 1, 2 and 3. Then type `q` to leave the segment and switch back to the application terminal.
 
 **Step 1 (project layout)**
 
@@ -156,7 +156,7 @@ DO: Enter to return to the main menu.
 
 ### 2c. Equivalence design (1 minute 15 seconds)
 
-DO: type `8`, Enter, then `1`, Enter (P1 again). Press: Enter (intro), then `s` four times (steps 1 to 4), Enter (step 5, regex), `s` (step 6), Enter (step 7, data facts), `s` (step 8), Enter (step 9, reference), Enter (step 10, tests). At step 11 type `q`. Then `q` at the More menu.
+DO: in the second terminal, run `bash run.sh p1` again. Press: Enter (intro), then `s` four times (steps 1 to 4), Enter (step 5, regex), `s` (step 6), Enter (step 7, data facts), `s` (step 8), Enter (step 9, reference), Enter (step 10, tests). At step 11 type `q`, then switch back to the application terminal.
 
 **Step 5 (one regex, four copies)**
 
@@ -287,7 +287,7 @@ DO: Enter to return to the main menu.
 
 ### 4d. Full-dataset results, pre-computed (1 minute)
 
-DO: type `8`, Enter, then `4`, Enter (Presentation part P4). Press Enter for the correctness step, `s` for the top-20 step, Enter for the runtime step, Enter for the batch-size step (skip it with `s` if you are short of time), `s` for the PDF step. Then `q`, `q` to return to the main menu.
+DO: in the second terminal, run `bash run.sh p4` (Presentation part P4). Press Enter for the correctness step, `s` for the top-20 step, Enter for the runtime step, Enter for the batch-size step (skip it with `s` if you are short of time), `s` for the PDF step. Then `q` to leave the segment.
 
 SAY: "Up to now everything was live on 20,000 records. These last tables were produced earlier with the same tool on the complete dataset, so they are not live."
 
@@ -303,7 +303,7 @@ SAY: "Over to all of us for the lessons."
 
 ## Part 5. All four: one lesson each, and goodbye (about 1.5 minutes)
 
-DO: type `8`, Enter, then `5`, Enter (lessons). Press Enter to move between screens. Each member says their lesson when their turn comes.
+DO: in the second terminal, run `bash run.sh lessons`. Press Enter to move between screens. Each member says their lesson when their turn comes.
 
 **Member 1 (Pig)**
 

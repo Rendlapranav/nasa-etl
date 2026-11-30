@@ -103,7 +103,6 @@ This prepares Java 8, the virtualenv and the databases, then opens the applicati
   5) Look at the rows in PostgreSQL     the stored tables and the SQL that reads them
   6) Open PostgreSQL (psql)             the real database prompt: ready-made queries or your own SQL
   7) Compare runs                       check that engines produce identical results
-  8) More                               presentation parts, system check, tests, PDF report
   q) Quit
 ```
 
@@ -112,7 +111,7 @@ Option 6 starts the real `psql` client against the project database (the passwor
 ### Web UI
 
 ```bash
-bash run.sh ui       # then open http://localhost:8765 (also: More > Open the web UI)
+bash run.sh ui       # then open http://localhost:8765
 ```
 
 The same actions in the browser: start one engine or all four (with a progress bar and live log), list runs, open a run's report (Q1-Q3 tables and charts, per-batch timings), browse the stored PostgreSQL rows with the SQL that reads them, chart runtime against batch size per engine (median of repeated runs, over runs with the same input and record count), compare runs (PASS/FAIL), run the system check and the tests, and open the PDF report. It reads every result straight from PostgreSQL and uses only the Python standard library ([nasa_etl/web.py](nasa_etl/web.py), one page in [nasa_etl/static/index.html](nasa_etl/static/index.html)). It listens on 127.0.0.1 only; `--port N` changes the port. One job runs at a time; Cancel marks the run `failed`.

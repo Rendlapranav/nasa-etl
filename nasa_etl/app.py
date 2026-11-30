@@ -25,19 +25,6 @@ MAIN_MENU = (
     ("rows", "Look at the rows in PostgreSQL", "the stored tables and the SQL that reads them"),
     ("psql", "Open PostgreSQL (psql)", "the real database prompt: ready-made queries or your own SQL"),
     ("compare", "Compare runs", "check that engines produce identical results"),
-    ("more", "More", "presentation parts, system check, tests, PDF report"),
-)
-
-MORE_MENU = (
-    ("p1", "Presentation part P1", "introduction, design and equivalence"),
-    ("p2", "Presentation part P2", "live demo: Pig and MapReduce"),
-    ("p3", "Presentation part P3", "PostgreSQL, MongoDB and Hive"),
-    ("p4", "Presentation part P4", "full-dataset results and runtimes"),
-    ("lessons", "All members: lessons learned", ""),
-    ("web", "Open the web UI", "the same actions in the browser, http://localhost:8765"),
-    ("check", "System check", "tools, services and data"),
-    ("tests", "Run the offline tests", "takes a few seconds"),
-    ("pdf", "Open the PDF report", "docs/PHASE2_REPORT.pdf"),
 )
 
 # Newest run that finished, processed records and has dataset-wide (final) results.
@@ -122,7 +109,7 @@ def explain(exc):
     try:
         import psycopg2
         if isinstance(exc, psycopg2.OperationalError):
-            return ("Cannot reach PostgreSQL. Start it with More > System check (or: python scripts/manage.py start), "
+            return ("Cannot reach PostgreSQL. Start it with: bash run.sh check (or: python scripts/manage.py start), "
                     f"then try again.\n  Detail: {first}")
         if isinstance(exc, psycopg2.Error):
             return f"PostgreSQL error: {first or name}. The run, if any, is marked 'failed'; nothing else is affected."
@@ -131,7 +118,7 @@ def explain(exc):
     try:
         from pymongo.errors import PyMongoError
         if isinstance(exc, PyMongoError):
-            return ("Cannot use MongoDB. Start it with More > System check (or: python scripts/manage.py start), "
+            return ("Cannot use MongoDB. Start it with: bash run.sh check (or: python scripts/manage.py start), "
                     f"then try again.\n  Detail: {first}")
     except ImportError:
         pass
@@ -382,7 +369,7 @@ def _run_psql(cfg_path, args, shown_sql, out):
         _say("\nStopped.", out)
         return
     if code:
-        _say(ui._style(out, f"\npsql ended with status {code}. If PostgreSQL is down, see More > System check.", "1;31"), out)
+        _say(ui._style(out, f"\npsql ended with status {code}. If PostgreSQL is down, run: bash run.sh check.", "1;31"), out)
 
 
 def do_psql(cfg_path, ask, out):
@@ -398,27 +385,8 @@ def do_psql(cfg_path, ask, out):
             _run_psql(cfg_path, ["-c", sql], sql, out)
 
 
-def do_more(cfg_path, ask, out):
-    while True:
-        choice = _menu("More", MORE_MENU, ask, out)
-        if choice is None:
-            return
-        if choice == "tests":
-            cmd = [sys.executable, "-m", "unittest", "discover"]
-        elif choice == "web":
-            cmd = [sys.executable, "-m", "nasa_etl.web", "--config", cfg_path]
-        elif choice == "pdf":
-            cmd = ["bash", str(ROOT / "run.sh"), "open", str(ROOT / "docs/PHASE2_REPORT.pdf")]
-        else:
-            cmd = ["bash", str(ROOT / "run.sh"), choice]
-        try:
-            subprocess.run(cmd, cwd=ROOT, env={**os.environ, "NASA_NO_COPY": "1"})
-        except KeyboardInterrupt:
-            _say("\nStopped.", out)
-
-
 ACTIONS = {"run": do_run, "all": do_all, "runs": do_runs, "report": do_report,
-           "rows": do_rows, "psql": do_psql, "compare": do_compare, "more": do_more}
+           "rows": do_rows, "psql": do_psql, "compare": do_compare}
 
 
 def _status_line(cfg_path):
@@ -430,7 +398,7 @@ def _status_line(cfg_path):
             engine, status = _query(conn, "SELECT pipeline_name, status FROM runs WHERE run_id=%s", (latest,))[1][0]
             return f"PostgreSQL: connected, {count} run(s) stored (newest: run {latest}, {engine}, {status})"
     except Exception:
-        return "PostgreSQL: NOT reachable - choose More > System check"
+        return "PostgreSQL: NOT reachable - run: bash run.sh check"
 
 
 def main_menu(cfg_path, ask=input, out=None):
