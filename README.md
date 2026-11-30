@@ -1,5 +1,7 @@
 # NASA Log ETL
 
+Repository: https://github.com/SidhanthPrabhu/Multi-Pipeline-ETL-and-Reporting-Framework-for-Web-Server-Log-Analytics
+
 One tool that runs the same ETL and the same three queries on the July and August 1995 NASA HTTP access logs with **four interchangeable pipelines: Apache Pig, Hadoop MapReduce, MongoDB and Apache Hive**. The user selects exactly one pipeline per run. Python only reads the raw logs in batches, hands the raw lines to the chosen engine, and writes the engine's results and run statistics to PostgreSQL. Each engine does all parsing, validation, counting and aggregation itself. A separate reporter shows the results and run metadata.
 
 - **Q1 — Daily traffic** by date and HTTP status code
@@ -13,7 +15,7 @@ Every run stores two kinds of result rows, marked by `result_scope`:
 | `batch` | The answer for one batch (`batch_id` 1, 2, …) |
 | `final` | The **dataset-wide answer over every record processed in the run**, computed by the same engine, stored with `batch_id` = the last batch. Per-batch top-20 lists cannot be merged (a path ranked 21st in every batch can be first overall, and distinct hosts cannot be summed), so the engine computes the final answer itself. Its duration is stored as `runs.final_seconds` and is included in `runtime_seconds` |
 
-An independent Python reference (used by tests only, never by a pipeline) verifies every engine. On the complete dataset, all four engines agree with the reference and with each other on every per-batch and final row across **3,461,613 records**, including **48 malformed records**. [Phase 2 results](docs/TEST_RESULTS.md) · [Phase 2 report (PDF)](docs/PHASE2_REPORT.pdf) · [Phase 1 design (PDF)](docs/PHASE1_DESIGN.pdf) · [Phase 1 report (PDF)](docs/PHASE1_REPORT.pdf) · [Demo guide](docs/DEMO_GUIDE.md)
+An independent Python reference (used by tests only, never by a pipeline) verifies every engine. On the complete dataset, all four engines agree with the reference and with each other on every per-batch and final row across **3,461,613 records**, including **48 malformed records**. [Phase 2 results](docs/TEST_RESULTS.md) · [Phase 2 report (PDF)](docs/PHASE2_REPORT.pdf) · [Phase 1 design (PDF)](docs/PHASE1_DESIGN.pdf) · [Phase 1 report (PDF)](docs/PHASE1_REPORT.pdf) · [Video demo guide](docs/VIDEO_DEMO_GUIDE.md)
 
 ## Repository layout
 
@@ -51,7 +53,7 @@ bash run.sh shell        # a ready terminal for typing commands live
 
 **Windows:** install WSL2 with Ubuntu once (`wsl --install -d Ubuntu-24.04` in an administrator PowerShell, restart, open Ubuntu once), then double-click `run.cmd` or run `run.cmd setup` from a terminal in this folder. It runs `run.sh` inside WSL and, because the Linux tools need a plain Linux path, works on a copy in the Linux home directory (`~/nasa-etl-run`, refreshed automatically when this folder changes). Do not run the Python code with native Windows Python.
 
-Segments for the video are described in [docs/DEMO_GUIDE.md](docs/DEMO_GUIDE.md). `bash run.sh install-alias` adds an `nasa` alias to `~/.bashrc` (it deliberately does not force Java 8 on your other work).
+Segments for the video are described in [docs/VIDEO_DEMO_GUIDE.md](docs/VIDEO_DEMO_GUIDE.md) and scripted in [docs/VIDEO_SCRIPT.md](docs/VIDEO_SCRIPT.md). `bash run.sh install-alias` adds an `nasa` alias to `~/.bashrc` (it deliberately does not force Java 8 on your other work).
 
 ## Setup (manual steps)
 
@@ -85,7 +87,37 @@ cd "$project_dir"
 
 `python scripts/manage.py start` (re)starts the databases and applies `sql/schema.sql`. Run it first whenever the machine was restarted. Edit `.env` for connection settings and `config/default.yaml` for input files, batch size and engine settings. `python scripts/manage.py build` rebuilds the Java jar after editing `java/`.
 
-## Run a pipeline
+## The application (menus, no commands)
+
+```bash
+bash run.sh          # on Windows: double-click run.cmd
+```
+
+This prepares Java 8, the virtualenv and the databases, then opens the application. Everything is chosen from menus:
+
+```
+  1) Run a pipeline                     choose the engine, the data and the batch size
+  2) Run all four engines and compare   same settings on Pig, MapReduce, MongoDB and Hive
+  3) List recent runs                   what is stored in PostgreSQL
+  4) Show a run's report                runtime, batch statistics and the Q1-Q3 results
+  5) Look at the rows in PostgreSQL     the stored tables and the SQL that reads them
+  6) Open PostgreSQL (psql)             the real database prompt: ready-made queries or your own SQL
+  7) Compare runs                       check that engines produce identical results
+  8) More                               presentation parts, system check, tests, PDF report
+  q) Quit
+```
+
+Option 6 starts the real `psql` client against the project database (the password is passed through the environment, never on the command line or screen); `\q` returns to the menu. Errors never close the application: a stopped database, a failed engine (the other engines still run under option 2), a bad run ID or a mistyped answer each give one short message and return to a menu. `python -m nasa_etl` with no arguments opens the same application. The command-line options below remain for scripts and automation.
+
+### Web UI
+
+```bash
+bash run.sh ui       # then open http://localhost:8765 (also: More > Open the web UI)
+```
+
+The same actions in the browser: start one engine or all four (with a progress bar and live log), list runs, open a run's report (Q1-Q3 tables and charts, per-batch timings), browse the stored PostgreSQL rows with the SQL that reads them, chart runtime against batch size per engine (median of repeated runs, over runs with the same input and record count), compare runs (PASS/FAIL), run the system check and the tests, and open the PDF report. It reads every result straight from PostgreSQL and uses only the Python standard library ([nasa_etl/web.py](nasa_etl/web.py), one page in [nasa_etl/static/index.html](nasa_etl/static/index.html)). It listens on 127.0.0.1 only; `--port N` changes the port. One job runs at a time; Cancel marks the run `failed`.
+
+## Run a pipeline from the command line
 
 Without `-p` on a terminal, the tool shows a menu and you select the pipeline:
 
@@ -94,12 +126,15 @@ python -m nasa_etl -i data/raw/NASA_access_log_Jul95 -b 10000 --max-batches 2
 ```
 
 ```
-Select a pipeline:
-  1) Apache Pig  [pig]
-  2) Hadoop MapReduce  [mapreduce]
-  3) MongoDB  [mongo]
-  4) Apache Hive  [hive]
+Select the engine that will process the logs:
+
+  1) Apache Pig        Pig Latin script, local mode  [pig]
+  2) Hadoop MapReduce  Java Mapper and Reducer, local runner  [mapreduce]
+  3) MongoDB           aggregation pipelines  [mongo]
+  4) Apache Hive       HiveQL (SQL-like), local mode  [hive]
 ```
+
+In this interactive mode the tool also asks for whatever you did not give as a flag (which data file, records per batch, quick demo or full run), shows a summary, and waits for `Start now? [Y/n]` (skip with `--yes`). `q` quits at any prompt. On a terminal each batch shows a live progress line (spinner, progress bar when `--max-batches` is set, running timer), which becomes a permanent `[OK]` line with records, malformed count and seconds; the dataset-wide final step gets the same treatment. Redirected output (logs, rehearsal) keeps the plain timestamped log lines instead. A finished run prints a short summary box before the report.
 
 Or name it directly (`pig`, `mapreduce`, `mongo` or `hive`):
 
@@ -169,7 +204,7 @@ python -m unittest -v tests.test_core.CoreTests.test_menu_selects_each_pipeline_
 ETL_TEST_PIG=1 python -m unittest -v tests.test_integration.PigTests
 ```
 
-GitHub Actions runs the offline tests on every push, and a second job with real MongoDB and PostgreSQL nightly or on demand (there is no Hadoop on the runners, so Hive, Pig and MapReduce are tested only locally). The live tests cover all four engines with boundary records (bare carriage returns, bytes above 0x7F, blank and malformed lines).
+The GitHub Actions workflow (`.github/workflows/tests.yml`) runs the offline tests on every push (no Hadoop on the runners) and, nightly or on manual start, an integration job with MongoDB and PostgreSQL containers. The Hive, Pig and MapReduce live tests are run locally, not in CI. The live tests cover all four engines with boundary records (bare carriage returns, bytes above 0x7F, blank and malformed lines).
 
 ## Design notes
 
@@ -178,7 +213,3 @@ GitHub Actions runs the offline tests on every push, and a second job with real 
 - **What Python does.** It slices lines into batches, writes a raw chunk (Pig, MapReduce), a Base64-framed chunk (Hive) or raw-line documents (MongoDB), starts the engine, and reads its result files. It never parses fields. Base64 and the raw documents are lossless containers for the unparsed line, used because Hive's and MongoDB's readers would otherwise split or re-encode lines.
 - **Latin-1.** 18 official lines contain bytes that are not valid UTF-8, so all engines decode the raw bytes as ISO-8859-1 (one byte, one character) so they group paths identically.
 - **Q2 tie-break:** request count descending, then resource path ascending (code-point order). **Q3 error rate** is computed as a double by the engine and rounded once to six decimals in PostgreSQL.
-
-## AI assistance
-
-An AI coding assistant (Claude, by Anthropic) was used during Phase 2 to help write and refactor code (the Pig and MapReduce pipelines, the final dataset-wide results, the test additions, the demo scripts), to draft documentation and the report, and to review changes. The team ran the code, reproduced the results, checked the numbers against the saved outputs and the independent reference, and is responsible for the submitted work.

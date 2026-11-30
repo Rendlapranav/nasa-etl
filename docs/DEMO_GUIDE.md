@@ -12,7 +12,7 @@ bash run.sh rehearse  # optional: runs every segment without pausing (about 15 m
 
 Use a large terminal font, keep `.env` and any password off screen (the scripts never print the password), and record one full rehearsal. Every member's name and webcam must be visible.
 
-**Making the video:** see [VIDEO_SCRIPT.md](VIDEO_SCRIPT.md) (recording steps and natural wording for every part). `bash run.sh video` prints the checklist, `bash run.sh live` shows every required item (menu, run, PostgreSQL rows, report) in about 4 minutes, and the four names for the on-screen name cards go in `demo/team.conf`.
+**Making the video:** see [VIDEO_SCRIPT_P1_P4.md](VIDEO_SCRIPT_P1_P4.md) (recording steps and natural wording for every part). `bash run.sh video` prints the checklist, `bash run.sh live` shows every required item (menu, run, PostgreSQL rows, report) in about 4 minutes, and the four names for the on-screen name cards go in `demo/team.conf`.
 
 ## Who does what: four parts, P1 to P4 (about 15 minutes)
 

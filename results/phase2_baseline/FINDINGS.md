@@ -36,4 +36,4 @@ After Pig and MapReduce were added: 31/31 tests (Pig and MapReduce live tests in
 | F22 | Verification | Century rule for 29 Feb untested | Low | Tested on all four engines (1500 and 1900 malformed, 1600 and 2000 valid); now a `validate --sample` scenario | Closed |
 | F23 | Results data | Two archived Phase 1 result files held teammates' home paths | Medium | Replaced with `~` | Mitigated |
 | F24 | Experiments | MapReduce, Pig and Hive survived one 3.46M-record batch at a 768 MB heap, so no heap change was needed | Info | - | Closed |
-| F25 | Report | Team names and Git URL are unknown to the tooling | Medium | `docs/report_meta.tex` holds both; rebuild the PDF after editing | Open (needs the team) |
+| F25 | Report | Team names and Git URL are unknown to the tooling | Medium | `docs/report_meta.tex` holds both; rebuild the PDF after editing | Fixed (names and GitHub URL on the report cover) |

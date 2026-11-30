@@ -45,6 +45,213 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(choose_pipeline(lambda _: next(answers), sink), 'mongo')
         self.assertIn('Please enter 1-4', sink.getvalue())
 
+    def test_menu_quit_and_descriptions(self):
+        from nasa_etl.main import choose_pipeline
+        sink = io.StringIO()
+        with self.assertRaises(EOFError):
+            choose_pipeline(lambda _: 'q', sink)
+        self.assertIn('Hadoop MapReduce', sink.getvalue())
+        self.assertIn('aggregation pipelines', sink.getvalue())
+
+    def test_wizard_asks_only_for_missing_options(self):
+        import argparse
+        from nasa_etl import ui
+        with tempfile.TemporaryDirectory() as tmp:
+            a, b = Path(tmp, 'jul'), Path(tmp, 'aug')
+            a.write_text('x\n')
+            b.write_text('y\n')
+            sink = io.StringIO()
+            # nothing given: data=2 (aug only), batch size '5,000', scope=2 (full), confirm=default
+            answers = iter(['2', '5,000', '2', ''])
+            args = argparse.Namespace(pipeline='mongo', input=None, batch_size=None, max_batches=None, yes=False)
+            self.assertTrue(ui.ask_run_options(args, [str(a), str(b)], 100000, lambda _: next(answers), sink))
+            self.assertEqual((args.input, args.batch_size, args.max_batches), ([str(a)], 5000, None))
+            self.assertIn('Ready to run', sink.getvalue())
+            # everything given on the command line + --yes: no question at all
+            args = argparse.Namespace(pipeline='pig', input=['x'], batch_size=10, max_batches=2, yes=True)
+            self.assertTrue(ui.ask_run_options(args, [str(a), str(b)], 100000, lambda _: self.fail('asked'), sink))
+            # defaults on Enter, invalid batch size re-prompts, 'n' declines
+            answers = iter(['', 'abc', '', '', 'n'])
+            args = argparse.Namespace(pipeline='hive', input=None, batch_size=None, max_batches=None, yes=False)
+            self.assertFalse(ui.ask_run_options(args, [str(a), str(b)], 100000, lambda _: next(answers), sink))
+            self.assertEqual((args.input, args.batch_size, args.max_batches), (None, 100000, 2))
+
+    def test_batch_progress_silent_when_redirected_and_live_on_terminal(self):
+        import time
+        from nasa_etl.ui import BatchProgress
+
+        class Tty(io.StringIO):
+            def isatty(self):
+                return True
+
+        quiet = io.StringIO()
+        p = BatchProgress(2, quiet)
+        p.start_batch(1)
+        p.finish_batch(1, 10, 1, 0.5)
+        p.close()
+        self.assertFalse(p.live)
+        self.assertEqual(quiet.getvalue(), '')            # no control characters in redirected output
+
+        tty = Tty()
+        p = BatchProgress(2, tty, interval=0.01)
+        p.start_batch(1)
+        time.sleep(0.1)
+        p.finish_batch(1, 10000, 3, 0.5)
+        p.start_batch(2)
+        time.sleep(0.05)
+        p.close()                                         # error mid-batch: no thread left running
+        text = tty.getvalue()
+        self.assertIn('processing...', text)
+        self.assertIn('[OK] Batch 1/2', text)
+        self.assertIn('10,000 records, 3 malformed', text)
+        self.assertIsNone(p._thread)
+
+    def test_app_menu_survives_errors_and_quits(self):
+        from unittest.mock import patch
+        from nasa_etl import app
+
+        def broken(_cfg):
+            raise RuntimeError('connection refused')
+
+        sink = io.StringIO()
+        # invalid choice, then 'List recent runs' (database down), Enter to return, then quit
+        answers = iter(['9', '3', '', 'q'])
+        with patch.object(app, '_connect', broken):
+            self.assertEqual(app.main_menu('cfg', lambda _: next(answers), sink), 0)
+        text = sink.getvalue()
+        self.assertIn('Main menu', text)
+        self.assertIn('NOT reachable', text)
+        self.assertIn('Please enter a number from 1 to', text)
+        self.assertIn('Goodbye', text)
+
+    def test_app_cancelled_pipeline_returns_to_menu(self):
+        from unittest.mock import patch
+        from nasa_etl import app
+        sink = io.StringIO()
+        answers = iter(['1', '', 'q'])               # Run a pipeline -> cancelled, Enter, quit
+        from contextlib import nullcontext
+        with (patch.object(app, '_status_line', lambda _c: 'status'),
+              patch.object(app, '_connect', lambda c: nullcontext(object())),
+              patch('nasa_etl.main.launch', side_effect=SystemExit('Cancelled. Nothing was run.'))):
+            self.assertEqual(app.main_menu('cfg', lambda _: next(answers), sink), 0)
+        self.assertIn('Cancelled. Nothing was run.', sink.getvalue())
+
+    def test_explain_gives_actionable_messages(self):
+        import psycopg2
+        from nasa_etl.app import explain
+        self.assertIn('Cannot reach PostgreSQL', explain(psycopg2.OperationalError('connection refused\nmore')))
+        self.assertIn('connection refused', explain(psycopg2.OperationalError('connection refused\nmore')))
+        self.assertIn('not found: x.log', explain(FileNotFoundError(2, 'No such file', 'x.log')))
+        long = explain(RuntimeError('\n'.join(f'line {i}' for i in range(30))))
+        self.assertTrue(long.startswith('RuntimeError: line 0'))
+        self.assertIn('22 more lines', long)
+        self.assertEqual(explain(KeyError()), 'KeyError')
+
+    def test_engine_commands_never_read_the_terminal(self):
+        from unittest.mock import patch, MagicMock
+        from nasa_etl.pipelines import hadoop_common
+        done = MagicMock(returncode=0, stdout='out', stderr='')
+        with tempfile.TemporaryDirectory() as tmp, patch.object(hadoop_common.subprocess, 'run', return_value=done) as run:
+            hadoop_common.run_logged(['echo', 'x'], Path(tmp) / 'log', 5, {}, tmp, 'test')
+        self.assertIs(run.call_args.kwargs['stdin'], hadoop_common.subprocess.DEVNULL)
+
+    def test_run_checks_the_database_before_asking_questions(self):
+        from unittest.mock import patch
+        import psycopg2
+        from nasa_etl import app
+
+        def down(_cfg):
+            raise psycopg2.OperationalError('connection refused')
+
+        sink = io.StringIO()
+        answers = iter(['1', '', 'q'])
+        with (patch.object(app, '_status_line', lambda _c: 'status'), patch.object(app, '_connect', down),
+              patch('nasa_etl.main.launch', side_effect=AssertionError('asked questions with the database down'))):
+            self.assertEqual(app.main_menu('cfg', lambda _: next(answers), sink), 0)
+        self.assertIn('Cannot reach PostgreSQL', sink.getvalue())
+        self.assertNotIn('AssertionError', sink.getvalue())
+
+    def test_batch_size_prompt_rejects_values_postgres_cannot_store(self):
+        from nasa_etl import ui
+        answers = iter(['99999999999', '0', '-3', '5'])
+        self.assertEqual(ui._ask_positive_int(lambda _: next(answers), io.StringIO(), 'p', 100), 5)
+
+    def test_compare_validates_run_ids(self):
+        from contextlib import nullcontext
+        from unittest.mock import patch
+        from nasa_etl import app
+        sink = io.StringIO()
+        answers = iter(['9 abc', '5 5', '5 99', '5 7', '5 6', 'q'])
+        states = [(5, 'completed'), (6, 'completed'), (7, 'failed')]
+
+        def fake_query(conn, sql, params=()):
+            return [], [s for s in states if s[0] in params[0]]
+
+        compared = []
+        with (patch.object(app, '_connect', lambda c: nullcontext(object())),
+              patch.object(app, '_show_recent', lambda *a, **k: [1]),
+              patch.object(app, '_suggest_compare', lambda c: []),
+              patch.object(app, '_query', fake_query),
+              patch.object(app, '_compare', lambda conn, ids, out: compared.append(ids))):
+            app.do_compare('cfg', lambda _: next(answers), sink)
+        text = sink.getvalue()
+        self.assertIn('not run IDs: abc', text)
+        self.assertIn('at least two different', text)
+        self.assertIn('not found: 99', text)
+        self.assertIn('7 (failed)', text)
+        self.assertEqual(compared, [[5, 6]])
+
+    def test_run_all_continues_after_one_engine_fails(self):
+        from contextlib import nullcontext
+        from unittest.mock import patch
+        from nasa_etl import app, ui
+        sink = io.StringIO()
+        calls = []
+
+        def fake_launch(args, error):
+            calls.append(args.pipeline)
+            if args.pipeline == 'pig':
+                raise RuntimeError('boom')
+            return len(calls)
+
+        with (patch('nasa_etl.main.launch', fake_launch),
+              patch.object(ui, 'ask_run_options', lambda *a, **k: True),
+              patch.object(app, '_default_files', lambda c: []),
+              patch.object(app, '_default_batch', lambda c: 10),
+              patch.object(app, '_connect', lambda c: nullcontext(object())),
+              patch.object(app, '_query', lambda conn, sql, params=(): (['run_id'], [(2,), (3,), (4,)])),
+              patch.object(app.report, 'table', lambda *a, **k: None),
+              patch.object(app, '_compare', lambda conn, ids, out: sink.write(f'COMPARED {ids}\n'))):
+            app.do_all('cfg', lambda _: '', sink)
+        self.assertEqual(calls, ['pig', 'mapreduce', 'mongo', 'hive'])
+        self.assertIn('Apache Pig FAILED: RuntimeError: boom', sink.getvalue())
+        self.assertIn('COMPARED [2, 3, 4]', sink.getvalue())
+
+    def test_psql_menu_keeps_password_off_the_command_line(self):
+        from unittest.mock import patch, MagicMock
+        from nasa_etl import app
+        sink = io.StringIO()
+        with patch.object(app.shutil, 'which', lambda _n: None):          # psql not installed
+            answers = iter(['3', 'q'])
+            app.do_psql('cfg', lambda _: next(answers), sink)
+        self.assertIn('psql client is not installed', sink.getvalue())
+
+        cfg = {'postgres': {'host': 'localhost', 'port': '55432', 'dbname': 'db', 'user': 'u', 'password': "S3cret'x"}}
+        run = MagicMock(return_value=MagicMock(returncode=0))
+        sink = io.StringIO()
+        with (patch.object(app.shutil, 'which', lambda _n: '/usr/bin/psql'),
+              patch.object(app.cfgmod, 'load_config', lambda _p: cfg),
+              patch.object(app.subprocess, 'run', run)):
+            answers = iter(['3', '1', 'q'])                               # ready-made query, then the prompt
+            app.do_psql('cfg', lambda _: next(answers), sink)
+        for call in run.call_args_list:
+            self.assertNotIn('S3cret', ' '.join(call.args[0]))
+            self.assertEqual(call.kwargs['env']['PGPASSWORD'], "S3cret'x")
+            self.assertEqual(call.kwargs['env']['PGPORT'], '55432')
+        self.assertNotIn('S3cret', sink.getvalue())
+        self.assertIn('SELECT run_id, pipeline_name, status', run.call_args_list[0].args[0][-1])
+        self.assertEqual(run.call_args_list[1].args[0], ['/usr/bin/psql', '-P', 'pager=off'])
+
     def test_no_pipeline_without_terminal_exits_2(self):
         p = subprocess.run([sys.executable, '-m', 'nasa_etl'], stdin=subprocess.DEVNULL,
                            capture_output=True, text=True, cwd=ROOT)

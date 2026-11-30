@@ -1,5 +1,5 @@
 \documentclass[10pt,a4paper]{article}
-\usepackage[margin=2cm]{geometry}
+\usepackage[left=2cm,right=2cm,top=1.8cm,bottom=1.8cm]{geometry}
 \usepackage[T1]{fontenc}
 \usepackage{lmodern,booktabs,xcolor,tikz,pgfplots,listings,hyperref,enumitem,array,microtype}
 \pgfplotsset{compat=1.17}
@@ -9,21 +9,23 @@
 \lstset{basicstyle=\ttfamily\footnotesize,breaklines=true,frame=single,xleftmargin=2pt,framesep=2pt,columns=fixed,keepspaces=true}
 % left-aligned paragraph column that never hyphenates identifiers such as malformed_count
 \newcolumntype{L}[1]{>{\raggedright\arraybackslash\hyphenpenalty=10000\exhyphenpenalty=10000}p{#1}}
-% Team names and repository link live in report_meta.tex. If that file is absent (for example
-% when only this file is uploaded), fall back to the same placeholders so the report still compiles.
+% Team names live in report_meta.tex. If that file is absent (for example
+% when only this file is uploaded), fall back to the same names so the report still compiles.
 \IfFileExists{report_meta.tex}{\input{report_meta}}{%
-  \newcommand{\teamnames}{TEAM MEMBER NAMES (edit docs/report\_meta.tex)}%
-  \newcommand{\giturl}{GIT REPOSITORY URL (edit docs/report\_meta.tex)}}
+  \newcommand{\teamnames}{Munjikesh N (BT2024247), Sindhoor Ganapathi Hegde (BT2024014),\\ Rendla Venkata Pranav (BT2024221), Sidhanth Prabhu R (BT2024027)}%
+  \newcommand{\giturl}{https://github.com/SidhanthPrabhu/Multi-Pipeline-ETL-and-Reporting-Framework-for-Web-Server-Log-Analytics}}
 \title{\vspace{-1.2cm}\textbf{Multi-Pipeline NASA Log ETL: Pig, MapReduce, MongoDB and Hive}\\[2pt]\large DAS 839 NoSQL Systems, end-semester project, Phase 2 report}
-\author{\teamnames\\ Code and results: \texttt{\giturl}}
+\expandafter\def\expandafter\UrlBreaks\expandafter{\UrlBreaks\do\-}% let long URLs break at hyphens
+\author{\teamnames}
 \date{}
 \begin{document}
-\maketitle\vspace{-0.8cm}
+\maketitle\vspace{-0.7cm}
+{\centering\footnotesize Code and results (GitHub): \url{\giturl}\par}\vspace{-1mm}
 
 \section{Architecture and context}
 The input is the NASA HTTP trace of the Kennedy Space Center web server from the Internet Traffic Archive (\url{https://ita.ee.lbl.gov/html/contrib/NASA-HTTP.html}): \texttt{NASA\_access\_log\_Jul95} (1,891,715 lines) and \texttt{NASA\_access\_log\_Aug95} (1,569,898 lines), 3,461,613 records in all. The files are only decompressed; the chosen pipeline does all parsing and cleaning. Phase~1 delivered the controller, the PostgreSQL schema, the reporter and the Hive and MongoDB pipelines with per-batch results. This report describes the complete Phase~2 tool: it adds Pig and MapReduce, the pipeline menu, dataset-wide (``final'') results and the experiments.
 
-One command-line tool runs the \emph{same} ETL and the \emph{same} three queries with the pipeline the user selects: Apache Pig, Hadoop MapReduce, MongoDB or Apache Hive. Without \texttt{-p} the tool shows a numbered menu; with \texttt{-p} it starts directly. Results go to PostgreSQL and a separate reporter shows them.
+One command-line tool runs the \emph{same} ETL and the \emph{same} three queries with the pipeline the user selects: Apache Pig, Hadoop MapReduce, MongoDB or Apache Hive. The main interface is a menu-driven terminal application (\texttt{bash run.sh}); on the command line, omitting \texttt{-p} shows the same numbered engine menu and \texttt{-p} starts directly. A local web page (\texttt{bash run.sh ui}) offers the same actions. Results go to PostgreSQL and a separate reporter shows them.
 
 \begin{center}
 \begin{tikzpicture}[node distance=9mm and 12mm,box/.style={draw,rounded corners,align=center,minimum height=8mm,font=\small,fill=gray!8},eng/.style={box,fill=blue!8,minimum width=22mm}]
@@ -70,8 +72,8 @@ The nine required fields are host, timestamp, log date, log hour, method, resour
 \item[MongoDB] Raw lines are stored as \texttt{\{batch\_id, raw\_line\}} documents and parsed inside the database by one aggregation (\texttt{\$regexFind}, \texttt{\$dateFromParts}, \texttt{\$toInt}), then Q1--Q3 are aggregation pipelines. Distinct counts use a two-stage \texttt{\$group}. Valid parsed documents are copied server-side with \texttt{\$merge} into a run-scoped collection for the final step.
 \item[Hive] Local mode with an embedded Derby metastore (a file lock allows one run at a time). Hadoop's line reader would split lines at CR and decode them as UTF-8, so the controller frames each raw line as one Base64 text line and HiveQL decodes it as ISO-8859-1 before the regex parse. The Base64 text is a lossless container for the unparsed line, not preprocessing. Valid records of each batch are kept in a run-scoped, non-transactional ORC table partitioned by batch ID for the final step.
 \end{description}
-\section{Design decisions}
-Table~\ref{tab:decisions} collects the main decisions behind the pipeline choices above, with the alternative each one rejected and why.
+Table~\ref{tab:decisions} collects the main design decisions behind these choices, each with the alternative we rejected and why.
+
 \begin{table}[!ht]\centering\small
 \begin{tabular}{@{}L{4.0cm}L{3.9cm}L{8.0cm}@{}}\toprule
 Decision & Rejected alternative & Reason\\\midrule
@@ -226,7 +228,7 @@ Empty input & no records & 0 batches, average 0.00\\
 Full dataset (E1) & 3,461,613 records, 4 batches & every per-batch row and every final row (288 + 20 + 1,369) matches the reference and the other engines\\
 Whole-period files & \texttt{check\_whole\_period.py} & final rows equal the archived whole-period CSVs; Mongo and Hive per-batch rows equal the Phase~1 exports\\
 Independent oracle & \texttt{check\_q1.awk} (GNU awk on the raw logs) & 288 date/status groups, 3,461,565 valid requests, 65,524,307,881 bytes: equal\\
-Test suite & 33 tests (27 offline, 6 need live services), including the regex identity test and boundary records (bare CR, bytes above 0x7F, blank and malformed lines) on all engines & all pass; GitHub Actions runs the offline subset\\\bottomrule
+Test suite & 56 tests (48 offline, 8 need live services), including the regex identity test and boundary records (bare CR, bytes above 0x7F, blank and malformed lines) on all engines & all pass with every live flag; the GitHub Actions workflow runs the offline subset and a nightly MongoDB/PostgreSQL job\\\bottomrule
 \end{tabular}
 \caption{How equivalence of the four pipelines is checked.}\label{tab:verify}
 \end{table}
@@ -296,7 +298,5 @@ python -m nasa_etl.validate --nasa --batch-size 1000000
 python scripts/benchmark.py --batch-sizes 1000000 --repeats 3
 # manual setup: source scripts/env.sh && bash scripts/setup_wsl.sh --skip-system
 \end{lstlisting}
-{\sloppy The code was also run by a team member on a second stack (Python 3.12, PostgreSQL 16, MongoDB 8, OpenJDK 8u514) with the same test and validation results. The Git tag \texttt{phase1-submitted} is the Phase~1 snapshot with personal home paths removed from two result files. Tools and versions: \texttt{results/phase2\_baseline/toolchain\_versions.txt} (JDK 8u512, Hadoop 3.3.6, Hive 3.1.3, Pig 0.18.0, MongoDB 9.0.8, PostgreSQL 18.6, Python 3.14.4). Pig 0.18.0 is pinned by SHA-256 (\texttt{6845adb9\ldots a434a}); Apache publishes only an MD5 and a PGP signature for it, and the signature (primary key D961 BBE2 8EF3 56AF 8ABD BB89 3A88 5284 EE04 E820) was verified.\par}
-\section*{AI assistance}
-An AI coding assistant (Claude, Anthropic) helped write and refactor code, tests, demo scripts and documentation, and to review changes during Phase~2. The team ran the code, reproduced and checked the results against the independent reference and the saved outputs, and is responsible for the submitted work.
+{\sloppy\small The code was also run by a team member on a second stack (Python 3.12, PostgreSQL 16, MongoDB 8, OpenJDK 8u514) with the same test and validation results. Tools and versions: \texttt{results/phase2\_baseline/toolchain\_versions.txt} (JDK 8u512, Hadoop 3.3.6, Hive 3.1.3, Pig 0.18.0, MongoDB 9.0.8, PostgreSQL 18.6, Python 3.14.4). Pig 0.18.0 is pinned by SHA-256 (\texttt{6845adb9\ldots a434a}); Apache publishes only an MD5 and a PGP signature for it, and the signature (primary key D961 BBE2 8EF3 56AF 8ABD BB89 3A88 5284 EE04 E820) was verified.\par}
 \end{document}

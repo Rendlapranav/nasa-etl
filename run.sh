@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # One entry point for the whole project and the demo video.
-#   bash run.sh                 interactive menu
+#   bash run.sh                 the application: menus for everything (run, reports, compare, demo parts)
+#   bash run.sh demo            the presenter menu (P1..P4 segments)
 #   bash run.sh setup           install/configure everything (first time only)
 #   bash run.sh p1 .. p4        run presenter P1..P4's part of the demo, step by step (anyone can run any part)
 #   bash run.sh all             every part in order (+ all-hands)
@@ -27,9 +28,9 @@ if [ "${NASA_NO_COPY:-0}" != 1 ]; then
       fi
       if [ ! -f "$marker" ] || [ "$(cat "$marker")" != "$stamp" ]; then
         echo "This folder is on a Windows drive or has a space in its path; Hive and the Linux tools need a plain Linux path."
-        echo "Copying the project to $dest (your virtualenv, work files and .env there are kept) ..."
+        echo "Copying the project to $dest (your virtualenv, work files, downloaded logs and .env there are kept) ..."
         mkdir -p "$dest"
-        find "$dest" -mindepth 1 -maxdepth 1 ! -name .venv ! -name work ! -name .env ! -name .nasa-run-copy -exec rm -rf {} +
+        find "$dest" -mindepth 1 -maxdepth 1 ! -name .venv ! -name work ! -name data ! -name .env ! -name .nasa-run-copy -exec rm -rf {} +
         (cd "$ROOT" && tar --exclude=.venv --exclude=work --exclude=.env --exclude=.git -cf - .) | (cd "$dest" && tar -xf -)
         find "$dest" \( -name '*.sh' -o -name '*.awk' -o -name '*.hql' -o -name '*.pig' \) -exec sed -i 's/\r$//' {} + 2>/dev/null
         chmod +x "$dest/run.sh" "$dest"/demo/*.sh "$dest"/scripts/*.sh 2>/dev/null
@@ -45,12 +46,16 @@ source "$ROOT/demo/lib.sh"
 
 usage() {
 cat <<TXT
-Usage: bash run.sh <command>
+Usage: bash run.sh [command]
+
+  (no command)            open the application: every action is chosen from menus
+  demo                    the presenter menu (P1..P4 segments)
 
 First time on a machine
   setup [--skip-system]   install tools (apt, needs sudo), create the virtualenv, download Hive/Pig/Hadoop and the NASA logs,
                           build the Java jar, start the databases. Use --skip-system if the tools are already installed.
   check                   preflight: tools, Java 8, services, data, one-line verdicts
+  ui                      the same application in the browser: http://localhost:8765
 
 Demo: four parts, P1 to P4 (each step waits for Enter so you can talk; every part runs on its own, on any machine)
   p1                      P1  intro, architecture, data facts, design and equivalence strategy
@@ -176,7 +181,7 @@ ${B}Recording checklist (project statement, video section)${RS}
   [ ] Terminal font large; no .env or password on screen; close other windows and notifications
   [ ] Order: p1 -> p2 -> p3 -> p4 -> lessons.  Each presenter runs:  bash run.sh pN
   [ ] Rehearse once without recording:  bash run.sh rehearse   (about 15 minutes), then check:  bash run.sh check
-  Script with natural wording for every part: docs/VIDEO_SCRIPT.md
+  Script with natural wording for every part: docs/VIDEO_SCRIPT_P1_P4.md
 TXT
 }
 
@@ -185,6 +190,11 @@ cmd_rehearse() {
   export DEMO_AUTO=1
   for p in p1 p2 p3 p4 live lessons; do run_segment "$p" < /dev/null || { echo "${RD}Part $p failed${RS}"; return 1; }; done
   echo "${GR}Rehearsal finished: every part ran.${RS}"
+}
+
+cmd_app() {
+  ensure_env && ensure_services || return 1
+  python -m nasa_etl
 }
 
 menu() {
@@ -208,8 +218,10 @@ TXT
   done
 }
 
-case "${1:-menu}" in
-  menu) menu ;;
+case "${1:-app}" in
+  app) cmd_app ;;
+  ui|web) ensure_env && ensure_services && python -m nasa_etl.web "${@:2}" ;;
+  demo|menu) menu ;;
   setup) shift; cmd_setup "${1:-}" ;;
   check) cmd_check ;;
   p1|p2|p3|p4|P1|P2|P3|P4) run_segment "$1" ;;
